@@ -34,7 +34,10 @@ class RefreshTests(unittest.TestCase):
         tray = types.ModuleType("codexbar_linux.tray")
         tray.TrayApp = mock.Mock()
         previous = sys.modules.pop("codexbar_linux.app", None)
-        stubs = {"gi": gi, "gi.repository": repo, "codexbar_linux.tray": tray}
+        theme_watch = types.ModuleType("codexbar_linux.theme_watch")
+        theme_watch.ThemeWatch = mock.Mock()
+        stubs = {"gi": gi, "gi.repository": repo, "codexbar_linux.tray": tray,
+                 "codexbar_linux.theme_watch": theme_watch}
         with mock.patch.dict(sys.modules, stubs):
             self.module = importlib.import_module("codexbar_linux.app")
         sys.modules.pop("codexbar_linux.app", None)
