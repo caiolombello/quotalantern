@@ -12,13 +12,14 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from ..accounts import Account, login_folder
 from ..core.models import ProviderUsage, UsageWindow
 from ..core.resilience import RetryConfig, retry
 
 
-def _load_auth_token() -> Optional[str]:
-    """Read the access token from ~/.codex/auth.json."""
-    auth_path = os.path.expanduser("~/.codex/auth.json")
+def _load_auth_token(account: Optional[Account] = None) -> Optional[str]:
+    """Read the access token from auth.json in the account's Codex folder."""
+    auth_path = login_folder("codex", account) / "auth.json"
     try:
         if os.stat(auth_path).st_mode & 0o077:
             return None
@@ -90,15 +91,15 @@ def _parse_window(win_data: dict) -> Optional[UsageWindow]:
 
 
 @retry(RetryConfig(max_tries=3, backoff=1.0))
-def fetch_codex_usage() -> list[ProviderUsage]:
+def fetch_codex_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
     """Fetch Codex usage from OpenAI wham/usage API."""
-    token = _load_auth_token()
+    token = _load_auth_token(account)
     if not token:
         return [
             ProviderUsage(
                 provider="codex",
                 source="oauth",
-                error="No access token found in ~/.codex/auth.json",
+                error=f"No access token found in {login_folder('codex', account) / 'auth.json'}",
             )
         ]
 
@@ -116,6 +117,14 @@ def fetch_codex_usage() -> list[ProviderUsage]:
     except urllib.error.HTTPError as exc:
         status = exc.code
         exc.close()
+        if status == 401:
+            return [
+                ProviderUsage(
+                    provider="codex",
+                    source="oauth",
+                    error="Codex session expired. Open Codex, or run `codex login`",
+                )
+            ]
         return [
             ProviderUsage(
                 provider="codex",
@@ -178,6 +187,7 @@ def fetch_codex_usage() -> list[ProviderUsage]:
             provider="codex",
             source="oauth",
             account_email=email,
+            identity=str(data.get("account_id") or email or "") or None,
             login_method=plan,
             primary=primary,
             secondary=secondary,

@@ -1,6 +1,7 @@
 """Claude provider — native OAuth usage from Anthropic API.
 
-Uses credentials written by Claude Code (`~/.claude/.credentials.json`) and
+Uses credentials written by Claude Code (`.credentials.json` in `~/.claude`,
+`CLAUDE_CONFIG_DIR` or an extra account's folder) and
 calls `GET /api/oauth/usage` directly. No codexbar CLI dependency.
 """
 
@@ -8,12 +9,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Optional
 
+from ..accounts import Account, claude_identity, login_folder
 from ..core.models import ProviderUsage, UsageWindow
 from ..core.resilience import RetryConfig, retry
 
@@ -22,34 +25,38 @@ logger = logging.getLogger("codexbar-linux")
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 BETA_HEADER = "oauth-2025-04-20"
 USER_AGENT = "claude-code/2.1.0"
-CREDENTIALS_PATH = Path.home() / ".claude" / ".credentials.json"
 
 
-def _load_access_token() -> Optional[str]:
+def _load_oauth(account: Optional[Account] = None) -> dict[str, Any]:
+    """The OAuth entry Claude Code saved for this account; empty when unusable."""
     try:
-        data = json.loads(CREDENTIALS_PATH.read_text())
-    except (OSError, json.JSONDecodeError):
-        return None
+        data = json.loads((login_folder("claude", account) / ".credentials.json").read_text())
+    except (OSError, ValueError):
+        return {}
     oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
-    if not isinstance(oauth, dict):
-        return None
+    return oauth if isinstance(oauth, dict) else {}
+
+
+def _access_token(oauth: dict[str, Any]) -> Optional[str]:
     token = oauth.get("accessToken") or oauth.get("access_token") or ""
-    if isinstance(token, str) and token.strip():
-        return token.strip()
-    return None
+    return token.strip() if isinstance(token, str) and token.strip() else None
 
 
-def _load_identity() -> tuple[Optional[str], Optional[str]]:
-    try:
-        data = json.loads(CREDENTIALS_PATH.read_text())
-    except (OSError, json.JSONDecodeError):
-        return None, None
-    oauth = data.get("claudeAiOauth") if isinstance(data, dict) else None
-    if not isinstance(oauth, dict):
-        return None, None
+def _plan(oauth: dict[str, Any]) -> Optional[str]:
     plan = oauth.get("subscriptionType") or oauth.get("rateLimitTier")
-    plan_s = str(plan) if plan else None
-    return None, plan_s
+    return str(plan) if plan else None
+
+
+def _is_idle(oauth: dict[str, Any], now_ms: float) -> bool:
+    """The access token ran out, but Claude Code can still renew it by itself."""
+
+    def in_past(name: str) -> Optional[bool]:
+        value = oauth.get(name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return value <= now_ms
+
+    return in_past("expiresAt") is True and in_past("refreshTokenExpiresAt") is False
 
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:
@@ -98,8 +105,9 @@ def _window_from_oauth(data: Any, label: str) -> Optional[UsageWindow]:
 
 
 @retry(RetryConfig(max_tries=2, backoff=1.0))
-def fetch_claude_usage() -> list[ProviderUsage]:
-    token = _load_access_token()
+def fetch_claude_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
+    oauth = _load_oauth(account)
+    token = _access_token(oauth)
     if not token:
         return [
             ProviderUsage(
@@ -127,11 +135,13 @@ def fetch_claude_usage() -> list[ProviderUsage]:
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "replace")[:200]
         if exc.code in (401, 403):
+            idle = exc.code == 401 and _is_idle(oauth, time.time() * 1000)
             return [
                 ProviderUsage(
                     provider="claude",
                     source="oauth",
-                    error="Session expired (optional). Disable in Settings or re-login",
+                    error="Claude session is idle. Use Claude Code once to renew it"
+                    if idle else "Claude session expired. Sign in again: claude auth login",
                 )
             ]
         return [
@@ -167,7 +177,7 @@ def fetch_claude_usage() -> list[ProviderUsage]:
         or _window_from_oauth(payload.get("seven_day_oauth_apps"), "OAuth apps")
     )
 
-    _, plan = _load_identity()
+    plan = _plan(oauth)
     if not primary and not secondary and not tertiary:
         return [
             ProviderUsage(
@@ -186,6 +196,10 @@ def fetch_claude_usage() -> list[ProviderUsage]:
             provider="claude",
             source="oauth",
             login_method=plan,
+            identity=claude_identity(
+                login_folder("claude", account), oauth,
+                default=account is None and not os.environ.get("CLAUDE_CONFIG_DIR", "").strip(),
+            ),
             primary=primary,
             secondary=secondary,
             tertiary=tertiary,

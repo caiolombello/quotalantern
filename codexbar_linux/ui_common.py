@@ -25,6 +25,12 @@ def display_name(provider_id: str) -> str:
     return DISPLAY_NAMES.get(provider_id, provider_id)
 
 
+def usage_name(usage: ProviderUsage) -> str:
+    """'Codex' for the main account, 'Codex · Work' for an extra one."""
+    name = display_name(usage.provider)
+    return f"{name} · {usage.account_name or usage.account_id}" if usage.account_id else name
+
+
 def monetary_label(usage: ProviderUsage) -> str:
     """Label API month-to-date spend separately from other balances."""
     amount = usage.balance_usd
@@ -79,6 +85,7 @@ def is_soft_status(error: Optional[str]) -> bool:
         "credentials missing",
         "oauth missing",
         "expired and refresh failed",
+        "session is idle",
     )
     return any(n in lower for n in needles)
 
@@ -225,7 +232,7 @@ def classify_usages(
             buckets["offline"].append(u)
 
     def sort_pct(items: list[ProviderUsage]) -> list[ProviderUsage]:
-        return sorted(items, key=lambda u: (-worst_usage_pct(u), display_name(u.provider).lower()))
+        return sorted(items, key=lambda u: (-worst_usage_pct(u), usage_name(u).lower()))
 
     for key in buckets:
         buckets[key] = sort_pct(buckets[key])
@@ -287,4 +294,4 @@ def recommendation(
     if not candidates or len({item[0] for item in candidates}) != 1:
         return "", "", 0
     _, usage, worst = min(candidates, key=lambda item: item[2][3])
-    return display_name(usage.provider), worst[2], worst[3]
+    return usage_name(usage), worst[2], worst[3]

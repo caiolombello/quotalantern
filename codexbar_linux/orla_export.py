@@ -145,6 +145,8 @@ def project(
     providers: list[dict] = []
     seen: set[str] = set()
     for usage in usages:
+        if usage.account_id:
+            continue  # the envelope has one entry per provider: the main account
         pid = usage.provider
         if not isinstance(pid, str) or pid in seen or pid not in allowed or not _PROVIDER_ID.fullmatch(pid):
             continue

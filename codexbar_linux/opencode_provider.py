@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from .opencode_auth import OAuthError, OAuthSession, get_session
@@ -116,12 +117,12 @@ def _parse_status(payload: dict) -> tuple[str, tuple[GoLimitWindow, ...]]:
     return plan, tuple(windows)
 
 
-def fetch_opencode_stats(days: int = 7) -> OpenCodeStats:
+def fetch_opencode_stats(days: int = 7, location: Optional[Path] = None) -> OpenCodeStats:
     """Fetch all three Go meters; no CLI keys or dashboard cookies are read."""
     del days
     stats = OpenCodeStats()
     try:
-        session = get_session()
+        session = get_session(location)
         stats.workspace_id = session.org_id
         payload = _request_go_status(session)
         if payload is None or (

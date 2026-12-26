@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from ..accounts import Account, read_secret
 from ..core.models import ProviderUsage
 from ._costs import sum_cost_pages, openai_amount, anthropic_amount
 from ..core.resilience import RetryConfig, retry
@@ -25,8 +26,10 @@ OPENAI_API_BASE = "https://api.openai.com"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) codexbar-linux/0.2"
 
 
-def _load_admin_key() -> Optional[str]:
-    """Load OpenAI Admin API key from env or private file."""
+def _load_admin_key(account: Optional[Account] = None) -> Optional[str]:
+    """Load OpenAI Admin API key from env or private file; an extra account has its own file."""
+    if account:
+        return read_secret(account)
     key = os.environ.get("OPENAI_ADMIN_API_KEY", "").strip()
     if key:
         return key
@@ -44,9 +47,9 @@ def _load_admin_key() -> Optional[str]:
 
 
 @retry(RetryConfig(max_tries=3, backoff=1.0))
-def fetch_openai_api_usage() -> list[ProviderUsage]:
+def fetch_openai_api_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
     """Return a complete month-to-date cost, or an explicit error without a partial total."""
-    key = _load_admin_key()
+    key = _load_admin_key(account)
     if not key:
         return [ProviderUsage(provider="openai-api", source="admin-api", error="Admin API key missing")]
 

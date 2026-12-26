@@ -1,12 +1,15 @@
 """Refresh cycle behavior with GTK, tray, storage and providers replaced."""
 import importlib
+import json
 import sys
 import types
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from unittest import mock
 
-from codexbar_linux.alerts import new_expired_sign_ins
+from codexbar_linux.accounts import Account
+from codexbar_linux.alerts import is_expired_sign_in, new_expired_sign_ins
 from codexbar_linux.config import AppConfig
 from codexbar_linux.core.models import ProviderUsage, UsageWindow
 
@@ -80,7 +83,7 @@ class RefreshTests(unittest.TestCase):
         self.assertFalse(self.fetch_all.call_args.kwargs["force"])
         with mock.patch.object(self.module.threading, "Thread") as thread:
             self.app.refresh_async()
-        self.assertEqual(thread.call_args.kwargs["kwargs"], {"force": True})
+        self.assertEqual(thread.call_args.kwargs["kwargs"], {"force": True, "queue": False})
         self.fetch_provider.return_value = usage()
         self.app.refresh_provider("codex")
         self.assertTrue(self.fetch_provider.call_args.kwargs["force"])
@@ -105,6 +108,56 @@ class RefreshTests(unittest.TestCase):
         self.popen.reset_mock()
         self.app._notify("t", "b", sound="message")
         self.popen.assert_not_called()
+
+
+    def test_signing_in_to_another_account_is_not_a_reset(self):
+        def reading(identity, pct):
+            return replace(usage(pct=pct), identity=identity)
+
+        self.fetch_all.return_value = [reading("first", 95)]
+        self.app.refresh()
+        self.fetch_all.return_value = [reading("second", 2)]
+        self.app.refresh()
+        self.notify.Notification.new.assert_not_called()
+        self.fetch_all.return_value = [reading("second", 92)]
+        self.app.refresh()
+        self.assertTrue(self.notify.Notification.new.called)
+        self.assertNotIn("second", json.dumps(self.app._state))
+
+    def test_same_account_still_announces_its_reset(self):
+        for pct in (95, 2):
+            self.fetch_all.return_value = [replace(usage(pct=pct), identity="same")]
+            self.app.refresh()
+        titles = [call.args[0] for call in self.notify.Notification.new.call_args_list]
+        self.assertEqual(titles, ["QuotaLantern · Codex Session reset"])
+
+    def test_accounts_alert_and_refresh_separately(self):
+        work = Account("codex", "work-1a2b", "Work", path="/srv/work")
+        self.app.config.accounts = [work]
+        extra = replace(usage(pct=20), account_id=work.id, account_name=work.name)
+        self.fetch_all.return_value = [usage(pct=10), extra]
+        self.app.refresh()
+        self.assertEqual(self.fetch_all.call_args.kwargs["accounts"], [work])
+        self.fetch_provider.return_value = replace(extra, primary=UsageWindow(used_percent=95))
+        self.app.refresh_provider(work.key)
+        self.assertEqual(self.fetch_provider.call_args.kwargs["account"], work)
+        self.assertEqual([u.primary.used_percent for u in self.shown()[0]], [10, 95])
+        titles = [call.args[0] for call in self.notify.Notification.new.call_args_list]
+        self.assertEqual(titles, ["QuotaLantern · Codex · Work Session at 95% (critical)"])
+
+        self.app.config.accounts = []
+        self.fetch_all.return_value = [usage(pct=10)]
+        self.app.refresh()
+        self.assertEqual(list(self.app._state["windows"]), ["codex:session"])
+        self.fetch_provider.reset_mock()
+        self.app.refresh_provider(work.key)
+        self.fetch_provider.assert_not_called()
+
+    def test_changed_accounts_refresh_after_the_one_in_progress(self):
+        with mock.patch.object(self.app, "refresh_async") as refresh:
+            self.app._timer, self.app._running = None, False
+            self.app.apply_config(replace(self.app.config, accounts=[Account("glm", "b", "B")]))
+        refresh.assert_called_once_with(queue=True)
 
 
 class ExpiredSignInTests(unittest.TestCase):

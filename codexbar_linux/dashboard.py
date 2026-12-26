@@ -418,7 +418,7 @@ class DashboardWindow:
 
         # Title row: name, status pill, plan; worst window on the right.
         title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title_row.pack_start(_label(ui.display_name(usage.provider), "ql-card-title"), False, False, 0)
+        title_row.pack_start(_label(ui.usage_name(usage), "ql-card-title"), False, False, 0)
         pill = _add_classes(Gtk.Label(label=badge_text), "ql-pill", f"ql-pill-{badge_kind}")
         pill.set_valign(Gtk.Align.CENTER)
         title_row.pack_start(pill, False, False, 0)
@@ -477,7 +477,7 @@ class DashboardWindow:
 
         refresh = _add_classes(Gtk.Button(label="Refresh"), "ql-link")
         refresh.set_valign(Gtk.Align.CENTER)
-        refresh.connect("clicked", lambda *_, p=usage.provider: self.on_refresh_provider(p))
+        refresh.connect("clicked", lambda *_, p=usage.key: self.on_refresh_provider(p))
         url = self.open_urls.get(usage.provider) or (
             PROVIDER_BY_ID[usage.provider].open_url if usage.provider in PROVIDER_BY_ID else None
         )

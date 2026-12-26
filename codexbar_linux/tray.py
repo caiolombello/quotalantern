@@ -244,7 +244,7 @@ class TrayApp:
             usage, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical
         )
         emoji = ui.status_emoji(level)
-        name = ui.display_name(usage.provider)
+        name = ui.usage_name(usage)
         badge_kind, badge = reading_badge(usage, fresh_for=cfg.fresh_seconds)
         confirmed = ui.has_usage_data(usage) and badge_kind == "ok"
         if ui.has_usage_data(usage) and badge_kind in ("stale", "neutral"):
@@ -315,7 +315,7 @@ class TrayApp:
         for detail in detail_rows(usage, fresh_for=cfg.fresh_seconds):
             self._plain_row(submenu, detail, sensitive=False)
 
-        self._append_refresh_provider_item(submenu, usage.provider)
+        self._append_refresh_provider_item(submenu, usage)
         self._append_open_item(submenu, usage.provider)
 
         item.set_submenu(submenu)
@@ -372,11 +372,11 @@ class TrayApp:
         item.connect("activate", lambda *_: webbrowser.open(url))
         menu.append(item)
 
-    def _append_refresh_provider_item(self, menu: Gtk.Menu, provider: str) -> None:
-        label = ui.display_name(provider)
+    def _append_refresh_provider_item(self, menu: Gtk.Menu, usage: ProviderUsage) -> None:
+        label = ui.usage_name(usage)
         menu.append(Gtk.SeparatorMenuItem())
         item = Gtk.MenuItem(label=f"Refresh {label}")
-        item.connect("activate", lambda *_: self.on_refresh_provider(provider))
+        item.connect("activate", lambda *_: self.on_refresh_provider(usage.key))
         menu.append(item)
 
     def open_dashboard(self) -> None:

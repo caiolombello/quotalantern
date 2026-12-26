@@ -194,8 +194,8 @@ class InterfaceCopyTests(unittest.TestCase):
     def test_window_and_reset_labels(self):
         from codexbar_linux.presentation import format_interval, format_next_reset, window_span
         self.assertEqual([window_span(m) for m in (300, 10080, 1440, 45, None, 0, True)], ["5h", "7d", "1d", "45m", "", "", ""])
-        self.assertEqual(format_next_reset("codex Session | resets in 2h"), "Next reset: Codex Session — resets in 2h")
-        self.assertEqual(format_next_reset("claude Session | Session (5h): resets in 3h"), "Next reset: Claude Session — resets in 3h")
+        self.assertEqual(format_next_reset("Codex · Work Session | resets in 2h"), "Next reset: Codex · Work Session — resets in 2h")
+        self.assertEqual(format_next_reset("Claude Session | Session (5h): resets in 3h"), "Next reset: Claude Session — resets in 3h")
         self.assertEqual(format_next_reset("unknown-id Weekly | 14:30"), "Next reset: unknown-id Weekly — 14:30")
         self.assertEqual(format_next_reset(""), "")
         self.assertEqual([format_interval(s) for s in (300, 3600, 90)], ["5 min", "1 h", "90 s"])

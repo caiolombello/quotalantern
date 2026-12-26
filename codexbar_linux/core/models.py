@@ -27,3 +27,13 @@ class ProviderUsage:
     balance_usd: Optional[float] = None
     updated_at: Optional[datetime] = None
     error: Optional[str] = None
+    # Tells whether the same account is still signed in. Never a token or key.
+    identity: Optional[str] = None
+    # Empty for the main account; set in one place, codexbar._stamped.
+    account_id: str = ""
+    account_name: str = ""
+
+    @property
+    def key(self) -> str:
+        """Unique per account. The main account keeps the plain provider id."""
+        return f"{self.provider}@{self.account_id}" if self.account_id else self.provider

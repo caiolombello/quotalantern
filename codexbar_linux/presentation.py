@@ -63,7 +63,7 @@ class TrayReading:
 
 
 SINGLE_RING_POLICY = "Ring: one reported window; largest consumed fraction, not total quota."
-SEGMENTED_RING_POLICY = "Ring: one segment per provider, clockwise from the top; never a total or average."
+SEGMENTED_RING_POLICY = "Ring: one segment per account, clockwise from the top; never a total or average."
 
 
 def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SECONDS):
@@ -89,7 +89,7 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SE
         spec = PROVIDER_BY_ID.get(usage.provider)
         if spec is None or spec.category != "subscription":
             continue
-        name = ui.display_name(usage.provider)
+        name = ui.usage_name(usage)
         stamp = usage.updated_at
         dated = isinstance(stamp, datetime) and stamp.tzinfo is not None and stamp.utcoffset() is not None
         age = (now - stamp).total_seconds() if dated else None
@@ -117,7 +117,7 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SE
     if candidates:
         pct, usage, window = max(candidates, key=lambda item: item[0])
         state = level(pct)
-        label = f"{ui.display_name(usage.provider)} {window}: {pct}% used"
+        label = f"{ui.usage_name(usage)} {window}: {pct}% used"
         details = reading_details(usage, now, fresh_for)
         context = (f"{details[0]} · {details[1]}",)
         lines = [label, *details]
@@ -132,7 +132,7 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SE
         label = "Cached / stale — quota unconfirmed" if has_stale else "Quota unknown"
         description = "\n".join((label, SINGLE_RING_POLICY))
         for usage in usages:
-            description += "\n" + ui.display_name(usage.provider) + " · " + " · ".join(reading_details(usage, now, fresh_for)[:2])
+            description += "\n" + ui.usage_name(usage) + " · " + " · ".join(reading_details(usage, now, fresh_for)[:2])
     unconfirmed_text = "Unconfirmed: " + "; ".join(unconfirmed) if unconfirmed else ""
     if unconfirmed_text:
         description += "\n" + unconfirmed_text
@@ -242,14 +242,12 @@ def window_row(name, window, now=None):
 
 
 def format_next_reset(next_reset: str) -> str:
-    """'codex Session | resets in 2h' → 'Next reset: Codex Session — resets in 2h'."""
+    """'Codex · Work Session | resets in 2h' → 'Next reset: Codex · Work Session — resets in 2h'."""
     if not next_reset:
         return ""
     name, _, when = next_reset.partition(" | ")
-    provider, _, window = name.partition(" ")
-    pretty = " ".join(part for part in (ui.display_name(provider), window) if part)
     when = ui.clean_reset(_without_window_label(when.strip()))
-    return f"Next reset: {pretty} — {when}" if when else f"Next reset: {pretty}"
+    return f"Next reset: {name} — {when}" if when else f"Next reset: {name}"
 
 
 def format_interval(seconds: int) -> str:

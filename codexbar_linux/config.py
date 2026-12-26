@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from .accounts import Account, account_to_dict, parse_accounts
+
 logger = logging.getLogger("codexbar-linux")
 
 CONFIG_DIR = Path.home() / ".config/codexbar-linux"
@@ -66,6 +68,8 @@ class AppConfig:
     codex_resets_enabled: bool = False
     codex_resets_hint_alerts: bool = True  # AI-forecast hints also notify
     open_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_OPEN_URLS))
+    # Extra accounts only; the main account of each provider needs no entry.
+    accounts: list[Account] = field(default_factory=list)
 
     @property
     def fresh_seconds(self) -> int:
@@ -166,6 +170,7 @@ def load_config() -> AppConfig:
             if isinstance(key, str) and isinstance(value, str) and value.strip():
                 cfg.open_urls[key] = value.strip()
 
+    cfg.accounts = parse_accounts(data.get("accounts"))
     return cfg
 
 
@@ -187,6 +192,7 @@ def save_config(cfg: AppConfig) -> None:
         "codex_resets_enabled": cfg.codex_resets_enabled,
         "codex_resets_hint_alerts": cfg.codex_resets_hint_alerts,
         "open_urls": dict(cfg.open_urls),
+        "accounts": [account_to_dict(account) for account in cfg.accounts],
     }
     text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
     tmp = CONFIG_PATH.with_suffix(".json.tmp")

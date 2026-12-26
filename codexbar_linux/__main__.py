@@ -13,7 +13,7 @@ def _json_output() -> None:
     from .state import snapshot
 
     cfg = load_config()
-    print(json.dumps(snapshot(fetch_all(enabled=cfg.enabled_providers), None), sort_keys=True))
+    print(json.dumps(snapshot(fetch_all(enabled=cfg.enabled_providers, accounts=cfg.accounts), None), sort_keys=True))
 
 
 def argument_parser() -> argparse.ArgumentParser:

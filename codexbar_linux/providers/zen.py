@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from ..accounts import WORKSPACE, Account, read_secret
 from ..core.models import ProviderUsage, UsageWindow
 from ..core.resilience import RetryConfig, retry
 
@@ -26,8 +27,10 @@ USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) codexbar-linux/0.2"
 ZEN_DIVISOR = 100_000_000
 
 
-def _load_dashboard_cookie() -> Optional[str]:
+def _load_dashboard_cookie(account: Optional[Account] = None) -> Optional[str]:
     """Load opencode.ai dashboard auth cookie from env or a local private file."""
+    if account:
+        return read_secret(account)
     raw = os.environ.get("OPENCODE_AUTH_COOKIE", "").strip()
     if raw:
         return _sanitize_cookie(raw)
@@ -50,7 +53,9 @@ def _sanitize_cookie(value: str) -> Optional[str]:
     return value
 
 
-def _workspace_id() -> str:
+def _workspace_id(account: Optional[Account] = None) -> str:
+    if account:
+        return account.workspace
     raw = os.environ.get("OPENCODE_GO_WORKSPACE_ID", "").strip()
     if raw:
         return raw
@@ -135,20 +140,24 @@ def _parse_js_object(text: str) -> Optional[dict]:
 
 
 @retry(RetryConfig(max_tries=3, backoff=1.0))
-def fetch_zen_usage() -> list[ProviderUsage]:
+def fetch_zen_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
     """Fetch Zen balance & usage from the OpenCode billing dashboard."""
-    cookie = _load_dashboard_cookie()
+    cookie = _load_dashboard_cookie(account)
     if not cookie:
         logger.warning("Zen: no auth cookie found (OPENCODE_AUTH_COOKIE)")
         return [
             ProviderUsage(
                 provider="zen",
                 source="scraper",
-                error="Zen auth cookie not found. Set OPENCODE_AUTH_COOKIE.",
+                error="Zen auth cookie missing for this account. Add it in Settings → Accounts"
+                if account else "Zen auth cookie not found. Set OPENCODE_AUTH_COOKIE.",
             )
         ]
 
-    workspace_id = _workspace_id()
+    workspace_id = _workspace_id(account)
+    if account and not WORKSPACE.fullmatch(workspace_id):
+        # Never fall back to the main workspace: it would show the wrong balance.
+        return [ProviderUsage(provider="zen", source="scraper", error="Zen workspace ID missing for this account")]
     url = ZEN_BILLING_URL.format(workspace_id=workspace_id)
     cookie_header = cookie if "=" in cookie else f"auth={cookie}"
     logger.debug("Zen: fetching %s", url)
@@ -263,6 +272,7 @@ def fetch_zen_usage() -> list[ProviderUsage]:
         ProviderUsage(
             provider="zen",
             source="scraper",
+            identity=workspace_id,
             primary=UsageWindow(
                 used_percent=used_percent,
                 reset_description=f"${monthly_usage_usd:.2f} / ${monthly_limit_f:.0f}",

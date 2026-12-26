@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .accounts import fingerprint
 from .core.models import ProviderUsage
 from .opencode_provider import OpenCodeStats
 
@@ -42,6 +43,8 @@ def load_state() -> dict[str, Any]:
     windows = state.get("windows")
     if not isinstance(windows, dict) or not all(isinstance(value, dict) for value in windows.values()):
         state["windows"] = {}
+    if not isinstance(state.get("identities"), dict):
+        state["identities"] = {}
     return state
 
 
@@ -80,6 +83,9 @@ def provider_to_dict(provider: ProviderUsage) -> dict[str, Any]:
 
     return {
         "provider": provider.provider,
+        "account": provider.account_id or None,
+        "account_name": provider.account_name or None,
+        "identity": fingerprint(provider.identity),
         "source": provider.source,
         "version": provider.version,
         "account_email": provider.account_email,
