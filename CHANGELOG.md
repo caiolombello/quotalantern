@@ -4,6 +4,29 @@
 
 First stable release.
 
+- Several accounts per provider: add them under **Settings → Accounts**. Codex,
+  Claude and Grok use another login folder, OpenCode Go its own sign-in, and
+  OpenAI API, Claude API, GLM, Zen and Cursor their own key or cookie. Each
+  account has its own card, ring segment, history and alerts. Gemini and Kiro
+  keep one account.
+- Forecast: the menu and the Overview say when a window would run out before its
+  reset at the current pace, the Overview charts the current window, and one
+  notice per window warns early. The notice can be turned off under
+  **Settings → Alerts**.
+- **Mute Alerts** in the tray menu: one hour, four hours, until the morning or
+  until turned on again.
+- The tray and the windows follow the desktop's light or dark theme without a
+  restart. `CODEXBAR_THEME` still fixes one.
+- `quotalantern --uninstall`, with `--dry-run`, `--purge` and `--yes`. Settings,
+  history and accounts are kept unless `--purge` is given.
+- `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are honored for the main account.
+- Codex, Claude: a session that only needs its tool to run again shows as idle
+  instead of expired.
+- Notifications: signing in to another account is not reported as a usage reset,
+  a jump over several levels sends one notice, and a reset no longer also says
+  "available again".
+- The Overview ring is sharp on scaled screens.
+
 - Failing providers: after three failures in a row, automatic refresh pauses for
   five minutes and the menu shows the last error. Before, most failures never
   triggered the pause and others counted twice. Being signed out never pauses a
@@ -29,7 +52,6 @@ First stable release.
 - Command line: `--version`. `--json` and history include the balance in dollars.
 - `scripts/update_build.py` generates `BUILD.json`, and CI checks that it is
   current.
-
 - Release workflow (Actions → Release, run manually): checks the release
   commit, creates the annotated tag when it does not exist yet (or uses one
   pushed beforehand, such as a signed tag), builds the source archive with

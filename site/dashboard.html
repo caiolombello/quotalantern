@@ -55,6 +55,7 @@
               <li><span><span class="mi" data-static-ring="71,ok,app,plain"></span>Codex — 71%</span><span>▸</span></li>
               <li><span><span class="mi" data-static-ring="none,stale,app,plain"></span>Grok — 18% · ◷ Stale</span><span>▸</span></li>
               <li class="sep"></li>
+              <li><span>Mute Alerts</span><span>▸</span></li>
               <li>Settings…</li>
               <li>Open Logs</li>
               <li>About QuotaLantern</li>
@@ -68,10 +69,11 @@
         <h2 class="display" id="menu-title" data-pt="O menu começa pelo anel." data-en="The menu starts with the ring.">O menu começa pelo anel.</h2>
         <p data-pt="As primeiras linhas explicam o que o ícone mostra: qual janela, de onde veio o dado, quando foi lido e o que ficou sem confirmação." data-en="The first lines explain what the icon shows: which window, where the data came from, when it was read and what is unconfirmed.">As primeiras linhas explicam o que o ícone mostra: qual janela, de onde veio o dado, quando foi lido e o que ficou sem confirmação.</p>
         <ol class="points">
-            <li data-pt="Cada provedor tem um medidor próprio, e cor só aparece em leitura confirmada. O Grok, com leitura antiga, fica com o anel cinza tracejado." data-en="Each provider has its own meter, and color only shows for confirmed readings. Grok, with a stale reading, gets the dashed grey ring.">Cada provedor tem um medidor próprio, e cor só aparece em leitura confirmada. O Grok, com leitura antiga, fica com o anel cinza tracejado.</li>
+            <li data-pt="Cada conta tem um medidor próprio, e cor só aparece em leitura confirmada. O Grok, com leitura antiga, fica com o anel cinza tracejado." data-en="Each account has its own meter, and color only shows for confirmed readings. Grok, with a stale reading, gets the dashed grey ring.">Cada conta tem um medidor próprio, e cor só aparece em leitura confirmada. O Grok, com leitura antiga, fica com o anel cinza tracejado.</li>
             <li data-pt="Cada linha diz o estado em palavras. O submenu mostra as janelas com o reset em contagem regressiva, a conta e a origem do dado." data-en="Each row states its condition in words. The submenu shows the windows with a live reset countdown, the account and the data source.">Cada linha diz o estado em palavras. O submenu mostra as janelas com o reset em contagem regressiva, a conta e a origem do dado.</li>
             <li data-pt="Abrir a Overview e atualizar ficam no primeiro nível. O clique do meio no ícone também abre a Overview." data-en="Opening the Overview and refreshing sit at the top level. Middle-clicking the icon opens the Overview too.">Abrir a Overview e atualizar ficam no primeiro nível. O clique do meio no ícone também abre a Overview.</li>
             <li data-pt="Em Settings → Display → Menu meters, os medidores podem ser anéis, o padrão, ou barras." data-en="Under Settings → Display → Menu meters, the meters can be rings, the default, or bars.">Em Settings → Display → Menu meters, os medidores podem ser anéis, o padrão, ou barras.</li>
+            <li data-pt="Mute Alerts silencia as notificações por uma hora, quatro horas, até a manhã ou até você religar. O anel continua atualizando." data-en="Mute Alerts silences notifications for one hour, four hours, until the morning or until you turn them on. The ring keeps updating.">Mute Alerts silencia as notificações por uma hora, quatro horas, até a manhã ou até você religar. O anel continua atualizando.</li>
         </ol>
       </div>
     </div>
@@ -82,7 +84,7 @@
     <div class="figure-row">
       <figure>
         <div class="plate"><div class="settings-mock" aria-hidden="true">
-              <nav><span class="on">Providers</span><span>Display</span><span>Alerts</span><span>Credentials</span></nav>
+              <nav><span class="on">Providers</span><span>Accounts</span><span>Display</span><span>Alerts</span><span>Credentials</span></nav>
               <div class="pane">
                 <h4>Providers</h4>
                 <span class="count">3 of 12 enabled</span>
@@ -103,9 +105,10 @@
       </figure>
       <div class="copy-col">
         <h2 class="display" id="settings-title" data-pt="Cada opção diz o que faz." data-en="Every option says what it does.">Cada opção diz o que faz.</h2>
-        <p data-pt="Quatro páginas, Providers, Display, Alerts e Credentials, com uma linha de explicação embaixo de cada controle." data-en="Four pages, Providers, Display, Alerts and Credentials, with a line of explanation under every control.">Quatro páginas, Providers, Display, Alerts e Credentials, com uma linha de explicação embaixo de cada controle.</p>
+        <p data-pt="Cinco páginas, Providers, Accounts, Display, Alerts e Credentials, com uma linha de explicação embaixo de cada controle." data-en="Five pages, Providers, Accounts, Display, Alerts and Credentials, with a line of explanation under every control.">Cinco páginas, Providers, Accounts, Display, Alerts e Credentials, com uma linha de explicação embaixo de cada controle.</p>
         <ol class="points">
             <li data-pt="Um interruptor por provedor, separados entre limite de plano e custo de API." data-en="One switch per provider, split between plan limits and API cost.">Um interruptor por provedor, separados entre limite de plano e custo de API.</li>
+            <li data-pt="Em Accounts você adiciona outras contas do mesmo provedor. Cada uma tem card, segmento do anel, histórico e alertas próprios." data-en="Under Accounts you add more accounts of the same provider. Each has its own card, ring segment, history and alerts.">Em Accounts você adiciona outras contas do mesmo provedor. Cada uma tem card, segmento do anel, histórico e alertas próprios.</li>
             <li data-pt="Os níveis de alerta são conferidos: o aviso precisa ficar abaixo do crítico para salvar." data-en="Alert levels are checked: warning must stay below critical before you can save.">Os níveis de alerta são conferidos: o aviso precisa ficar abaixo do crítico para salvar.</li>
             <li data-pt="Arquivos de credencial mostram só se existem e qual a permissão. O conteúdo nunca aparece." data-en="Credential files only show whether they exist and their permissions. Contents never appear.">Arquivos de credencial mostram só se existem e qual a permissão. O conteúdo nunca aparece.</li>
             <li data-pt="O login do OpenCode Go acontece no navegador, com código e opção de cancelar." data-en="OpenCode Go sign-in happens in the browser, with a code and a way to cancel.">O login do OpenCode Go acontece no navegador, com código e opção de cancelar.</li>
@@ -124,12 +127,12 @@
       </div>
       <div class="captures">
         <figure>
-          <img src="assets/screens/overview-dark.png" width="560" height="1180" loading="lazy" alt="Janela Overview no tema escuro, com o anel dividido por provedor: Claude a 93%, Codex a 71%, Grok com leitura antiga, gasto da OpenAI API e um erro do Gemini." data-pt-alt="Janela Overview no tema escuro, com o anel dividido por provedor: Claude a 93%, Codex a 71%, Grok com leitura antiga, gasto da OpenAI API e um erro do Gemini." data-en-alt="Overview window in the dark theme, with the ring split per provider: Claude at 93%, Codex at 71%, Grok with a stale reading, OpenAI API spend and a Gemini error.">
+          <img src="assets/screens/overview-dark.png" width="560" height="1180" loading="lazy" alt="Janela Overview no tema escuro, com duas contas do Codex e uma do Claude, um segmento do anel para cada, e o gráfico de cada janela com a previsão até o reset." data-pt-alt="Janela Overview no tema escuro, com duas contas do Codex e uma do Claude, um segmento do anel para cada, e o gráfico de cada janela com a previsão até o reset." data-en-alt="Overview window in the dark theme, with two Codex accounts and one Claude account, a ring segment for each, and a chart of every window with the forecast up to its reset.">
           <figcaption class="caption" data-pt="Fig. 5 · Overview, tema escuro." data-en="Fig. 5 · Overview, dark theme.">Fig. 5 · Overview, tema escuro.</figcaption>
         </figure>
         <figure>
-          <img src="assets/screens/settings-light.png" width="760" height="640" loading="lazy" alt="Página Providers das configurações no tema claro, com um interruptor por provedor." data-pt-alt="Página Providers das configurações no tema claro, com um interruptor por provedor." data-en-alt="Settings Providers page in the light theme, with one switch per provider.">
-          <figcaption class="caption" data-pt="Fig. 6 · Settings → Providers, tema claro." data-en="Fig. 6 · Settings → Providers, light theme.">Fig. 6 · Settings → Providers, tema claro.</figcaption>
+          <img src="assets/screens/settings-light.png" width="760" height="760" loading="lazy" alt="Página Accounts das configurações no tema claro, com quatro contas extras e o formulário para adicionar outra." data-pt-alt="Página Accounts das configurações no tema claro, com quatro contas extras e o formulário para adicionar outra." data-en-alt="Settings Accounts page in the light theme, with four extra accounts and the form to add another.">
+          <figcaption class="caption" data-pt="Fig. 6 · Settings → Accounts, tema claro." data-en="Fig. 6 · Settings → Accounts, light theme.">Fig. 6 · Settings → Accounts, tema claro.</figcaption>
         </figure>
       </div>
     </div>

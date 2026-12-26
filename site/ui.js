@@ -28,7 +28,7 @@ function ringSVG(pct, state, { center = 'facho', palette = 'app' } = {}) {
   return svg + '</svg>';
 }
 
-/* Two or more providers: one segment each, clockwise from the top, in the
+/* Two or more accounts: one segment each, clockwise from the top, in the
    enabled-provider order; same gap rule as segmented_gauge_svg(). */
 function arcPath(start, end) {
   const pt = deg => { const a = deg * Math.PI / 180; return `${(16 + R * Math.sin(a)).toFixed(3)} ${(16 - R * Math.cos(a)).toFixed(3)}`; };

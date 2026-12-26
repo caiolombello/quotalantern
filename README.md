@@ -75,14 +75,71 @@ app before rollback. `--json` queries enabled providers; `--check` is offline.
 To upgrade, quit QuotaLantern from its tray menu, run `bash install.sh` from the
 new version and start it again. Settings, history and sign-ins are kept.
 
+To uninstall, quit QuotaLantern and run:
+
+```sh
+quotalantern --uninstall --dry-run   # list what would be removed
+quotalantern --uninstall
+```
+
+This removes the launchers, menu and autostart entries, icon, installed versions
+and installer backups. Settings, history, keys, extra accounts and logs stay,
+and anything it does not recognize is left in place and listed. Add `--purge` to
+delete those too; it asks for confirmation unless you pass `--yes`. The Orla
+export file is always removed, and `--purge` also turns that export off. Logins of
+Codex, Claude Code and other tools are never touched. `bash install.sh
+--uninstall` does the same from a checkout.
+
+## Several accounts of one provider
+
+Add extra accounts under **Settings → Accounts**. Each one gets its own card,
+ring segment, history and alerts. The account you already use needs no entry.
+
+| Provider | How an extra account signs in |
+| --- | --- |
+| Codex, Claude, Grok | Its own login folder. Sign in once with the official tool pointed at another folder, then choose that folder |
+| OpenCode Go | Its own browser sign-in, from the account's row |
+| OpenAI API, Claude API, GLM, Zen, Cursor | Its own key or cookie, saved in a private file |
+
+For example, for a second Claude or Codex account:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
+mkdir -p ~/.codex-work && CODEX_HOME=~/.codex-work codex login
+```
+
+Gemini and Kiro support one account, because their tools keep a single login per
+desktop. Removing an account deletes only what QuotaLantern stored for it, never
+a login folder. Up to 24 extra accounts are supported.
+
+The main account follows `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and `GROK_HOME` when
+they are set in the environment that starts QuotaLantern. Variables set only in a
+shell profile may not reach an app started from the menu.
+
+## Forecast and alerts
+
+When a window is being used fast enough to run out before its reset, the menu
+and the Overview say about when. The Overview also draws the readings of the
+current window. The estimate is a straight line through your recent readings: it
+needs a few of them, and it changes when your pace does. A notice is sent once
+per window when it would run out well before the reset; turn it off under
+**Settings → Alerts → Forecast**.
+
+**Mute Alerts** in the tray menu silences notifications for one hour, four hours,
+until the morning or until you turn them on. Readings and the ring keep updating.
+Alerts missed while muted are not repeated afterwards.
+
+Colors follow the desktop's light or dark theme while the app runs. Set
+`CODEXBAR_THEME=light` or `CODEXBAR_THEME=dark` to fix one.
+
 ## Reliability and privacy
 
 Missing or invalid readings are unknown, not zero. Costs use currency units
 and are not displayed as quota. Pagination must complete or report an error.
 Headroom recommendations are limited to qualified fresh Codex readings; stale,
 failed or missing reads stay neutral in the tray. The tray ring displays the actual
-consumed fraction of named, recent subscription windows. With one provider the
-whole ring is its most-used window. With several, each connected provider gets
+consumed fraction of named, recent subscription windows. With one account the
+whole ring is its most-used window. With several, each connected account gets
 its own segment, clockwise from the top in the order of your enabled providers,
 filled to and colored by its own most-used window, so one exhausted service no
 longer paints the whole ring as if everything were at the limit. It is never a
@@ -95,13 +152,16 @@ is disclosed in the title and menu. Source and age update every minute; bindings
 with tooltip properties also receive a dedicated tooltip. Older Ayatana
 bindings expose Title/IconAccessibleDesc instead.
 Middle-click the tray icon to open the Overview. Tray menu rows carry a small
-meter per provider and window: rings by default, or bars under
+meter per account and window: rings by default, or bars under
 **Settings → Display → Menu meters**.
 
 After three failures in a row a provider's automatic refresh pauses for five
 minutes, and the menu shows the last error. **Refresh** in the menu always tries again.
 Being signed out never pauses a provider. When a refresh fails, the last good
 reading stays visible, marked stale. An expired sign-in is announced once.
+QuotaLantern does not renew the sign-ins of Codex, Claude Code or Grok; their own
+tools do. An account whose tool has not run for a while shows as idle, not
+expired, until you use that tool again.
 History keeps the most recent 10,000 to 11,000 entries. A settings file that
 cannot be read is copied to `config.invalid.json` before defaults apply.
 
@@ -185,16 +245,24 @@ the installer and `check_public.py` reject a tree that does not match them.
 
 ## Known limits
 
-- Tested on Fedora with KDE Plasma on Wayland only.
+- Used on Fedora with KDE Plasma on Wayland only, with the alpha versions. The
+  additions of 1.0.0 were tested on a virtual display, with simulated readings.
 - Still pending: a pixel-level visual review on a real desktop, and a check of
   the tooltip when hovering over the tray icon.
 - Several adapters read undocumented provider endpoints, which can change
   without notice. A failed reading shows as unknown or stale, never as zero.
-- The light or dark theme is detected at startup; restart the app after
-  switching the desktop theme.
+- Extra accounts and the forecast were tested with synthetic data only, not with
+  a second real account of each provider. The Grok login folder and its file
+  format are not verified against the Grok CLI.
+- Switching the main account of a provider is not reported as a reset when the
+  provider identifies the account. Where it does not, a switch can still look
+  like a reset.
+- All GLM accounts use the same region setting.
+- The Orla export carries the main account of each provider only.
+- The live theme switch was tested with simulated desktop signals only.
 - Gemini readings through the Antigravity CLI can take up to 30 seconds.
-- The installer has no uninstall command and keeps earlier versions under
-  `~/.local/share/codexbar-linux/releases/` so you can roll back.
+- Upgrades keep earlier versions under `~/.local/share/codexbar-linux/releases/`
+  so you can roll back; they are removed when you uninstall.
 
 MIT for original project contributions; external notices remain applicable.
 
