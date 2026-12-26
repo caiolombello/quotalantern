@@ -1,7 +1,7 @@
 {
   "name": "QuotaLantern",
   "version": "1.0.0",
-  "content_sha256": "cbd2fa159fe327f323441578b215d1f24b5bea0377bebfd79224dc10f0085d58",
+  "content_sha256": "df7e39edbd7fc5a2d980be4541c6bc55d8da04995bdbec2ece06e920d235a394",
   "scope": "release source; file_sha256 covers codexbar_linux/ and assets/",
   "selected_logo": "A/Facho",
   "file_sha256": {
@@ -19,7 +19,7 @@
     "assets/icon-symbolic.svg": "9afb87bb9219aee5c19f237a5add01be3b13bbea36276384e4f3d08d1f132bf0",
     "assets/icon.svg": "0437d92c95f764ad66b857ce7aad3eb089660bd8562cf6296e99f9ae8477d80f",
     "codexbar_linux/__init__.py": "9cb4cd0a1fb1b8e1bb6a7a1ce3c5701b5f7fcab42aa7fc94a6fec0d22058357f",
-    "codexbar_linux/__main__.py": "b31f2f0518bf04da36c3220304ca3afef26ed8113320a02f8f0e77cb0e5ea35f",
+    "codexbar_linux/__main__.py": "fa2aada8432527dcfa29ea4e900085d4b1606495d97ffee7d824397200138f45",
     "codexbar_linux/accounts.py": "2fe717de58545143304ca96e8ba0faff3dca7c20f08b0f14b5c29a4858ae0b5a",
     "codexbar_linux/accounts_page.py": "d127b3be5a7418b7759781d9896b5e5515a45999efc1f578e7f463e1534b6f4a",
     "codexbar_linux/alerts.py": "25ced1d96a678d8f86df14c86d90c65af20a037ec08ad79fe5e1ef1a4fdaf994",
@@ -38,11 +38,11 @@
     "codexbar_linux/gtk_runtime.py": "2cc06a86c01ed05e084ec43d2d15d462442d0e2c7017061482b3bddd12ed4700",
     "codexbar_linux/gtk_style.py": "cf924a88cdeaf0991043d2b30033829675a740176338690ae1574862d9f48234",
     "codexbar_linux/icons.py": "7caed2643adb2856cdc8539145352dd8188734b7340a463ca26ef006a7260b8a",
-    "codexbar_linux/launcher.py": "f7a2cd98503c2e234d92d83156740919ea2231e77c89aeedbec75c6354a84ae7",
+    "codexbar_linux/launcher.py": "5ecbbc104517f51ae01b3260d953de7426e20bfe2ec66f6124776f505dc1b60a",
     "codexbar_linux/mute.py": "ab68928a0f22edbefd28a4eca9c906c40629a641d02a4183a5da756fa2e2a130",
     "codexbar_linux/opencode_auth.py": "71e9aed5fcb83c0248453dc66048249c4cdb68a2769cb8528e5b33e5c3263bd5",
     "codexbar_linux/opencode_provider.py": "738329838db4a2bfb6f064c1138137d53b8b7e0cc2419fa3a592a5ad352f1cbb",
-    "codexbar_linux/orla_export.py": "71aa0966b55b1ecc43702372ad240b3598d54c41aa236edd268b0cd9f8354acf",
+    "codexbar_linux/orla_export.py": "63eb6f11b71b74b108f97491a3744a251101a984e51fe2c2eeacd8f97dfe752c",
     "codexbar_linux/path_env.py": "33f2a9f1690c44302de571f6277c22d87cdec8348f602967c3db18a4e0ad6704",
     "codexbar_linux/presentation.py": "557b541e35018e2c24cb1b70d08dc5c4df0113ad874762b11cf93e8ee41043a9",
     "codexbar_linux/providers/__init__.py": "f0538927c53f16d76ad975daa30b52a6d3284fe625fcf3f15a99be53f1fd3d13",
@@ -65,6 +65,7 @@
     "codexbar_linux/state.py": "e9e2a3f3633a6626a97cd083d956857153b1441458580c7ce8637cfd82f9b6d9",
     "codexbar_linux/theme_watch.py": "bcbddf23fa2ea9bbf89e4bdca9457aa1f37f74b1851263088e4dd3504636641b",
     "codexbar_linux/tray.py": "e59ae0573f5eee822fe93e1127aca3fac33ed49bcb87f8f91c3ea74909e6bcf2",
-    "codexbar_linux/ui_common.py": "bf8a8a756432b23a0717f0a9c35398822aee085be09cdab591ca457f0494df8d"
+    "codexbar_linux/ui_common.py": "bf8a8a756432b23a0717f0a9c35398822aee085be09cdab591ca457f0494df8d",
+    "codexbar_linux/uninstall.py": "88c6b1b9a6ce5310a6c1b64bd8aeb4b76490304f34355b9aaa06389d29e926e9"
   }
 }
