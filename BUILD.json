@@ -1,7 +1,7 @@
 {
   "name": "QuotaLantern",
   "version": "1.0.0",
-  "content_sha256": "eb58a86bcc03f0771a8b14bcfa993998f9f7bf478a482751bd009dd56eb1a79c",
+  "content_sha256": "b8e272491e162a54795f1ba67416da8bbd09864fc1b3380b3a78104e6361f1e4",
   "scope": "release source; file_sha256 covers codexbar_linux/ and assets/",
   "selected_logo": "A/Facho",
   "file_sha256": {
@@ -21,6 +21,7 @@
     "codexbar_linux/__init__.py": "9cb4cd0a1fb1b8e1bb6a7a1ce3c5701b5f7fcab42aa7fc94a6fec0d22058357f",
     "codexbar_linux/__main__.py": "b31f2f0518bf04da36c3220304ca3afef26ed8113320a02f8f0e77cb0e5ea35f",
     "codexbar_linux/accounts.py": "2fe717de58545143304ca96e8ba0faff3dca7c20f08b0f14b5c29a4858ae0b5a",
+    "codexbar_linux/accounts_page.py": "d127b3be5a7418b7759781d9896b5e5515a45999efc1f578e7f463e1534b6f4a",
     "codexbar_linux/alerts.py": "25ced1d96a678d8f86df14c86d90c65af20a037ec08ad79fe5e1ef1a4fdaf994",
     "codexbar_linux/app.py": "4214efe38e7b4efde955719a68c14f34d38518cea1572df06a8ca3a2a3c98a1d",
     "codexbar_linux/codex_resets.py": "c97ac3d7e1d3351586c0a8039f6067245b6f3bb8821fb2a1a467957361693685",
@@ -58,9 +59,9 @@
     "codexbar_linux/providers/openai_api.py": "0383bb90c7e574f4f4763745fbe25d407cde54c5a3bb77795b4034a7edc1c40e",
     "codexbar_linux/providers/opencode_go.py": "27f277f100566f54d4e3362be6e0142f5427ed67e853d12492395562cd64cb22",
     "codexbar_linux/providers/zen.py": "1d16017a41bcb0fa5c33d60275c7a15b4a1129711a3f70e2d4077ab5c15a8d3d",
-    "codexbar_linux/settings_dialog.py": "0cde937567b0c554c8823d80009496906469903313002641d697b370c546c618",
+    "codexbar_linux/settings_dialog.py": "4c4ef667e28bc4deb0ec6d9f476c38d68deef1f71586154dfde97b506178364c",
     "codexbar_linux/state.py": "1697bed6c0a89592acaae2fe13af396fdb8db1e0b10b7920ba41881d3d3c04a8",
-    "codexbar_linux/tray.py": "be0f496a08ae6f601c3fd45175a089abe1a11e6843c6cddddba882d089d2d7e1",
+    "codexbar_linux/tray.py": "62d17a7a4e66effdf6a98fc2dec27fa2a2fa9038f8e977d32c5b4dae84f1c613",
     "codexbar_linux/ui_common.py": "bf8a8a756432b23a0717f0a9c35398822aee085be09cdab591ca457f0494df8d"
   }
 }

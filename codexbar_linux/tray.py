@@ -55,7 +55,7 @@ class TrayApp:
     def __init__(
         self,
         icon_paths: dict[str, str],
-        on_refresh: Callable[[], None],
+        on_refresh: Callable[..., None],
         on_refresh_provider: Callable[[str], None],
         on_quit: Callable[[], None],
         open_urls: dict[str, str] | None = None,
@@ -416,7 +416,8 @@ class TrayApp:
             parent=parent,
             config=self.get_config(),
             on_saved=self._on_settings_saved,
-            on_refresh=self.on_refresh,
+            # A new key or sign-in must be read even if a refresh is under way.
+            on_refresh=lambda: self.on_refresh(queue=True),
             theme=self.icon_theme,
         ).present()
 
