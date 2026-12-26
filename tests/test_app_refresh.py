@@ -5,13 +5,14 @@ import sys
 import types
 import unittest
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from codexbar_linux.accounts import Account
 from codexbar_linux.alerts import is_expired_sign_in, new_expired_sign_ins
 from codexbar_linux.config import AppConfig
 from codexbar_linux.core.models import ProviderUsage, UsageWindow
+from codexbar_linux.forecast import UsageTrends
 
 EXPIRED = "Zen auth cookie expired or invalid"
 
@@ -45,6 +46,9 @@ class RefreshTests(unittest.TestCase):
         app._state, app._usages, app._updated_at = {"windows": {}}, [], None
         app._refresh_lock = self.module.threading.Lock()
         app._reset_feed, app.tray = mock.Mock(), mock.Mock()
+        app._trends, app._history_loaded = UsageTrends(), True
+        app._mute = mock.Mock()
+        app._mute.active.return_value = False
         self.fetch_all = self.patch("fetch_all", return_value=[usage()])
         self.fetch_provider = self.patch("fetch_provider")
         self.append_history = self.patch("append_history")
@@ -100,6 +104,64 @@ class RefreshTests(unittest.TestCase):
         for _ in range(3):
             self.app.refresh()
         self.assertEqual(self.notify.Notification.new.call_count, 1)
+
+    def pace(self, *percents, length=300, left=120, identity=None):
+        """Readings ten minutes apart, the last one now, in one window."""
+        now = datetime.now(timezone.utc)
+        for index, pct in enumerate(percents):
+            at = now - timedelta(minutes=10 * (len(percents) - 1 - index))
+            self.fetch_all.return_value = [ProviderUsage(
+                provider="codex", source="test", updated_at=at, identity=identity,
+                primary=UsageWindow(used_percent=pct, window_minutes=length,
+                                    resets_at=now + timedelta(minutes=left)),
+            )]
+            self.app.refresh()
+
+    def titles(self):
+        return [call.args[0] for call in self.notify.Notification.new.call_args_list]
+
+    def test_running_out_early_is_announced_once_per_window(self):
+        self.pace(30, 40, 50, 55, 60)
+        self.assertEqual(self.titles(), ["QuotaLantern · Codex Session may run out early"])
+        self.assertIn("At this pace it runs out around", self.notify.Notification.new.call_args.args[1])
+        self.pace(61, 62)
+        self.assertEqual(len(self.titles()), 1)
+
+    def test_a_new_window_can_warn_again(self):
+        self.pace(30, 40, 50, 60)
+        self.app._state["forecasts"]["codex:session"] = (
+            datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+        self.pace(62, 64)
+        self.assertEqual(len(self.titles()), 2)
+
+    def test_forecast_alerts_can_be_turned_off(self):
+        self.app.config.forecast_alerts = False
+        self.pace(30, 40, 50, 60)
+        self.assertEqual(self.titles(), [])
+
+    def test_another_account_starts_its_own_forecast(self):
+        self.pace(30, 40, 50, 60, identity="a")
+        self.assertIn("codex:session", self.app._state["forecasts"])
+        self.pace(66, identity="b")
+        self.assertNotIn("codex:session", self.app._state["forecasts"])
+        self.assertEqual(len(self.app._trends.points("codex", "session")), 1)
+
+    def test_muted_alerts_stay_silent_and_do_not_burst_later(self):
+        self.app._mute.active.return_value = True
+        self.app._state["windows"] = {"codex:session": {"used_percent": 10}}
+        self.fetch_all.return_value = [usage(pct=90)]
+        self.app.refresh()
+        self.app._mute.active.return_value = False
+        self.app.refresh()
+        self.notify.Notification.new.assert_not_called()
+
+    def test_history_is_read_once_and_a_broken_one_is_not_fatal(self):
+        self.app._history_loaded = False
+        with mock.patch.object(self.app._trends, "load", side_effect=RuntimeError("bad")) as load:
+            self.app.refresh()
+            self.app.refresh()
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(self.app.tray.update.call_count, 2)
 
     def test_missing_sound_player_or_notification_server_is_not_fatal(self):
         self.popen.side_effect = FileNotFoundError("canberra-gtk-play")

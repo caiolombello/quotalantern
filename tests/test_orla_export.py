@@ -323,6 +323,7 @@ class AppGlueTests(unittest.TestCase):
         app._state = {}
         app._usages = []
         app._reset_feed = mock.Mock()
+        app._trends, app._history_loaded = app_module.UsageTrends(), True
         app.tray = mock.Mock()
         app._notify = mock.Mock()
         return app

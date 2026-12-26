@@ -21,12 +21,12 @@ MAX_HISTORY_LINES = 10_000
 HISTORY_SLACK_LINES = 1_000
 
 
-def _ensure_private_state_dir() -> None:
+def ensure_private_state_dir() -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     STATE_DIR.chmod(0o700)
 
 
-def _write_private(path: Path, text: str) -> None:
+def write_private(path: Path, text: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(text)
@@ -43,13 +43,14 @@ def load_state() -> dict[str, Any]:
     windows = state.get("windows")
     if not isinstance(windows, dict) or not all(isinstance(value, dict) for value in windows.values()):
         state["windows"] = {}
-    if not isinstance(state.get("identities"), dict):
-        state["identities"] = {}
+    for name in ("identities", "forecasts"):
+        if not isinstance(state.get(name), dict):
+            state[name] = {}
     return state
 
 
 def save_state(state: dict[str, Any]) -> None:
-    _ensure_private_state_dir()
+    ensure_private_state_dir()
     text = json.dumps(state, indent=2, sort_keys=True)
     # Only write if content changed
     if STATE_PATH.exists():
@@ -61,7 +62,7 @@ def save_state(state: dict[str, Any]) -> None:
         except OSError:
             pass
     tmp = STATE_PATH.with_suffix(".json.tmp")
-    _write_private(tmp, text)
+    write_private(tmp, text)
     tmp.replace(STATE_PATH)
     STATE_PATH.chmod(0o600)
 
@@ -133,7 +134,7 @@ def snapshot(usages: list[ProviderUsage], opencode: OpenCodeStats | None) -> dic
 
 
 def append_history(data: dict[str, Any]) -> None:
-    _ensure_private_state_dir()
+    ensure_private_state_dir()
     line = json.dumps(data, sort_keys=True) + "\n"
     fd = os.open(HISTORY_PATH, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as handle:
@@ -153,7 +154,7 @@ def _rotate_history_if_needed() -> None:
         with HISTORY_PATH.open("r", encoding="utf-8", errors="replace") as handle:
             keep = deque(handle, maxlen=MAX_HISTORY_LINES)
         tmp = HISTORY_PATH.with_suffix(".jsonl.tmp")
-        _write_private(tmp, "".join(keep))
+        write_private(tmp, "".join(keep))
         tmp.replace(HISTORY_PATH)
     except OSError:
         return

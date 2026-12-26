@@ -67,6 +67,8 @@ class AppConfig:
     # Third-party global reset announcements (codex-resets.com); opt-in.
     codex_resets_enabled: bool = False
     codex_resets_hint_alerts: bool = True  # AI-forecast hints also notify
+    # Warn when a window is about to run out before its reset at the current pace.
+    forecast_alerts: bool = True
     open_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_OPEN_URLS))
     # Extra accounts only; the main account of each provider needs no entry.
     accounts: list[Account] = field(default_factory=list)
@@ -164,6 +166,8 @@ def load_config() -> AppConfig:
         cfg.codex_resets_enabled = data["codex_resets_enabled"]
     if isinstance(data.get("codex_resets_hint_alerts"), bool):
         cfg.codex_resets_hint_alerts = data["codex_resets_hint_alerts"]
+    if isinstance(data.get("forecast_alerts"), bool):
+        cfg.forecast_alerts = data["forecast_alerts"]
 
     if isinstance(data.get("open_urls"), dict):
         for key, value in data["open_urls"].items():
@@ -191,6 +195,7 @@ def save_config(cfg: AppConfig) -> None:
         "open_dashboard_on_start": cfg.open_dashboard_on_start,
         "codex_resets_enabled": cfg.codex_resets_enabled,
         "codex_resets_hint_alerts": cfg.codex_resets_hint_alerts,
+        "forecast_alerts": cfg.forecast_alerts,
         "open_urls": dict(cfg.open_urls),
         "accounts": [account_to_dict(account) for account in cfg.accounts],
     }

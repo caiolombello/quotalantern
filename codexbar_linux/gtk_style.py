@@ -77,6 +77,8 @@ window.ql-dash {{ background-color: {p['bg']}; }}
 .ql-dash .ql-meter-name {{ font-size: 12px; color: {p['muted']}; }}
 .ql-dash .ql-meter-pct {{ font-size: 12px; font-weight: 700; }}
 .ql-dash .ql-caption {{ font-size: 11px; color: {p['faint']}; }}
+.ql-dash .ql-pace {{ color: {p['warning']}; }}
+.ql-dash .ql-axis {{ font-size: 10px; color: {p['faint']}; }}
 .ql-dash .ql-meta {{ font-size: 11px; color: {p['faint']}; }}
 .ql-dash .ql-cost {{ font-size: 15px; font-weight: 700; }}
 .ql-dash .ql-reset-head {{ font-size: 13px; font-weight: 700; }}
@@ -133,25 +135,28 @@ window.ql-dash {{ background-color: {p['bg']}; }}
 
 
 _installed_theme: str | None = None
+_provider = None
 
 
 def install_css(theme: str) -> bool:
-    """Load one palette per process. Failure keeps the system theme."""
-    global _installed_theme
-    if _installed_theme is not None:
-        return True
+    """Style every window with *theme*, replacing the palette in use. Failure keeps the system theme."""
+    global _installed_theme, _provider
     key = "light" if theme == "light" else "dark"
+    if _installed_theme == key:
+        return True
     try:
         from gi.repository import Gdk, Gtk
 
-        provider = Gtk.CssProvider()
+        provider = _provider or Gtk.CssProvider()
         provider.load_from_data(build_css(key).encode("utf-8"))
-        screen = Gdk.Screen.get_default()
-        if screen is None:
-            return False
-        Gtk.StyleContext.add_provider_for_screen(
-            screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+        if _provider is None:
+            screen = Gdk.Screen.get_default()
+            if screen is None:
+                return False
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            _provider = provider
     except Exception:
         logger.warning("QuotaLantern CSS could not be loaded; using system theme", exc_info=True)
         return False

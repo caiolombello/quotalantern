@@ -67,7 +67,7 @@ SEGMENTED_RING_POLICY = "Ring: one segment per account, clockwise from the top; 
 
 
 def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SECONDS):
-    """Select ONE window per provider, never add or average incompatible allowances.
+    """Select ONE window per account, never add or average incompatible allowances.
 
     With one provider the ring is that provider's largest consumed fraction.
     With several, each connected provider gets its own ring segment (in the

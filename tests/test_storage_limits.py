@@ -28,7 +28,7 @@ class TemporaryStorage(unittest.TestCase):
 class HistoryTests(TemporaryStorage):
     def test_full_history_is_trimmed_only_after_the_slack(self):
         with mock.patch.multiple(state, MAX_HISTORY_LINES=10, HISTORY_SLACK_LINES=5), \
-             mock.patch.object(state, "_write_private", wraps=state._write_private) as rewrite:
+             mock.patch.object(state, "write_private", wraps=state.write_private) as rewrite:
             for number in range(15):
                 state.append_history({"n": number})
             rewrite.assert_not_called()
@@ -77,7 +77,7 @@ class ConfigTests(TemporaryStorage):
                 self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
     def test_saved_settings_round_trip(self):
-        cfg = config.AppConfig(refresh_interval_seconds=900, enabled_providers=["claude"], hide_offline=True)
+        cfg = config.AppConfig(refresh_interval_seconds=900, enabled_providers=["claude"], hide_offline=True, forecast_alerts=False)
         config.save_config(cfg)
         self.assertEqual(config.load_config(), cfg)
 

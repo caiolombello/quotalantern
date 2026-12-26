@@ -296,6 +296,16 @@ class SettingsDialog:
         holder, self.crit_spin = spin(self.config.threshold_critical, 1, 100, "%")
         self._row(listbox, "Critical", "Ring and bars turn red.", holder)
 
+        listbox = self._group(box, "Forecast")
+        self.forecast_alerts = Gtk.Switch()
+        self.forecast_alerts.set_active(self.config.forecast_alerts)
+        self._row(
+            listbox, "Warn before a window runs out",
+            "Notify once per window when, at the current pace, it would run out well before its reset. "
+            "An estimate from your recent readings, not a promise.",
+            self.forecast_alerts,
+        )
+
         listbox = self._group(box, "Recovery")
         holder, self.reset_spin = spin(self.config.reset_drop_percent, 1, 100, "%")
         self._row(listbox, "Reset detected", "Notify when usage drops by at least this much (and ends at 10% or less).", holder)
@@ -572,6 +582,7 @@ class SettingsDialog:
             open_dashboard_on_start=self.open_dash.get_active(),
             codex_resets_enabled=self.codex_resets.get_active(),
             codex_resets_hint_alerts=self.codex_resets_hints.get_active(),
+            forecast_alerts=self.forecast_alerts.get_active(),
             open_urls=dict(self.config.open_urls),
             accounts=list(self.accounts.accounts),
         )

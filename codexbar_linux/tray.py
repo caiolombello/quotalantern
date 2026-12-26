@@ -10,7 +10,7 @@ import logging
 import os
 import subprocess
 import webbrowser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 import gi
@@ -27,7 +27,10 @@ from . import __version__
 from .config import AppConfig
 from .core.models import ProviderUsage, UsageWindow
 from .dashboard import DashboardWindow
+from .forecast import SLOTS, UsageTrends, clock_text, runs_out_text
+from .mute import INDEFINITELY, Mute, next_morning
 from .providers import PROVIDER_BY_ID
+from . import gtk_style
 from . import ui_common as ui
 from .presentation import (
     APP_NAME,
@@ -62,9 +65,13 @@ class TrayApp:
         get_config: Optional[Callable[[], AppConfig]] = None,
         on_config_saved: Optional[Callable[[AppConfig], None]] = None,
         icon_theme: str = "dark",
+        trends: Optional[UsageTrends] = None,
+        mute: Optional[Mute] = None,
     ):
         self.icon_paths = icon_paths
         self.icon_theme = icon_theme
+        self.trends = trends or UsageTrends()
+        self.mute = mute
         self.on_refresh = on_refresh
         self.on_refresh_provider = on_refresh_provider
         self.on_quit = on_quit
@@ -140,6 +147,8 @@ class TrayApp:
             menu.append(self._codex_resets_item(view))
 
         menu.append(Gtk.SeparatorMenuItem())
+        if getattr(self, "mute", None) is not None:
+            menu.append(self._mute_item())
         settings = Gtk.MenuItem(label="Settings…")
         settings.connect("activate", lambda *_: self._open_settings())
         menu.append(settings)
@@ -157,6 +166,32 @@ class TrayApp:
 
         menu.show_all()
         return menu
+
+    def _mute_item(self) -> Gtk.MenuItem:
+        """Silence notifications for a while; the row itself says when they are off."""
+        now = datetime.now(timezone.utc)
+        muted = self.mute.text(now)
+        item = Gtk.MenuItem(label=muted or "Mute Alerts")
+        submenu = Gtk.Menu()
+        morning = next_morning(now)
+        choices = [
+            ("For 1 Hour", lambda: datetime.now(timezone.utc) + timedelta(hours=1)),
+            ("For 4 Hours", lambda: datetime.now(timezone.utc) + timedelta(hours=4)),
+            (f"Until {clock_text(morning, now)}", lambda: morning),
+            ("Until I Turn Them On", lambda: INDEFINITELY),
+        ]
+        if muted:
+            choices.insert(0, ("Turn Alerts On", lambda: None))
+        for label, until in choices:
+            choice = Gtk.MenuItem(label=label)
+            choice.connect("activate", lambda *_, u=until: self._set_mute(u()))
+            submenu.append(choice)
+        item.set_submenu(submenu)
+        return item
+
+    def _set_mute(self, until: Optional[datetime]) -> None:
+        self.mute.until(until)
+        self._set_menu(self._last_usages, self._last_next_reset)
 
     def _set_menu(self, usages: list[ProviderUsage], next_reset: str = "") -> None:
         """Install a fresh menu; middle-click on the tray item opens the Overview."""
@@ -303,7 +338,8 @@ class TrayApp:
         if usage.credits_remaining is not None:
             self._plain_row(submenu, f"Credits: {usage.credits_remaining}")
 
-        for window_name, window in (("Session", usage.primary), ("Weekly", usage.secondary), ("Extra", usage.tertiary)):
+        for (slot, field), window_name in zip(SLOTS, ("Session", "Weekly", "Extra")):
+            window = getattr(usage, field)
             if window:
                 if confirmed:
                     window_level = "crit" if window.used_percent >= cfg.threshold_critical else "warn" if window.used_percent >= cfg.threshold_warning else "ok"
@@ -311,6 +347,10 @@ class TrayApp:
                 else:
                     ring = self._neutral_ring(badge)
                 submenu.append(self._window_item(window_name, window, ring, cfg.meter_style))
+                trends = getattr(self, "trends", None)
+                pace = runs_out_text(trends.forecast(usage.key, slot)) if trends and confirmed else ""
+                if pace:
+                    self._plain_row(submenu, f"At this pace, {window_name} {pace}")
 
         for detail in detail_rows(usage, fresh_for=cfg.fresh_seconds):
             self._plain_row(submenu, detail, sensitive=False)
@@ -388,6 +428,7 @@ class TrayApp:
                 open_urls=self.open_urls,
                 on_open_settings=self._open_settings,
                 theme=self.icon_theme,
+                trends=self.trends,
             )
         self._dashboard.open_urls = self.open_urls
         self._dashboard.set_codex_resets(getattr(self, "_codex_resets", None))
@@ -473,6 +514,16 @@ class TrayApp:
             if best_name:
                 return f"{best_name} {best_pct}%"
         return fallback
+
+    def set_theme(self, theme: str) -> None:
+        """Redraw everything on screen for a desktop that switched to light or dark."""
+        self.icon_theme = theme
+        gtk_style.install_css(theme)
+        if self.indicator is not None:
+            self._set_menu(self._last_usages, self._last_next_reset)
+            self._apply_status_icon()
+        if self._dashboard is not None:
+            self._dashboard.set_theme(theme)
 
     def _start_countdown(self) -> None:
         if self._countdown_tag:

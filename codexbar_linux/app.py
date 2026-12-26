@@ -24,9 +24,12 @@ from .config import AppConfig, ensure_config_file, load_config
 from .core.logging import install_thread_exception_hook, setup_logging
 from .core.models import ProviderUsage
 from .desktop import detect_desktop_theme
+from .forecast import SLOTS, UsageTrends, clock_text, is_worth_a_notice, runs_out_text, same_window
 from .icons import ensure_icons
+from .mute import Mute
 from . import orla_export
-from .state import append_history, load_state, save_state, snapshot
+from .state import HISTORY_PATH, append_history, load_state, save_state, snapshot
+from .theme_watch import ThemeWatch
 from .tray import TrayApp
 from .ui_common import usage_name
 
@@ -49,6 +52,9 @@ class CodexBarLinuxApp:
         install_dir = os.path.expanduser("~/.local/share/codexbar-linux")
         icon_paths = ensure_icons(install_dir, theme=theme)
 
+        self._trends = UsageTrends()
+        self._history_loaded = False
+        self._mute = Mute()
         self.tray = TrayApp(
             icon_paths=icon_paths,
             icon_theme=theme,
@@ -58,7 +64,10 @@ class CodexBarLinuxApp:
             open_urls=self.config.open_urls,
             get_config=lambda: self.config,
             on_config_saved=self.apply_config,
+            trends=self._trends,
+            mute=self._mute,
         )
+        self._theme_watch = ThemeWatch(theme, self.tray.set_theme)
         self._usages: list[ProviderUsage] = []
         self._updated_at: Optional[datetime] = None
         self._timer: threading.Timer | None = None
@@ -108,6 +117,7 @@ class CodexBarLinuxApp:
     def _bg_refresh(self) -> None:
         try:
             self.refresh()
+            self._theme_watch.check()
         except Exception:
             logger.exception("Background refresh failed")
         finally:
@@ -145,7 +155,18 @@ class CodexBarLinuxApp:
             self._notify(title, body, sound="message")
         GLib.idle_add(self.tray.set_codex_resets, snapshot)
 
+    def _load_history(self) -> None:
+        """Earlier readings feed the forecast. Read once, off the GTK thread."""
+        if self._history_loaded:
+            return
+        self._history_loaded = True
+        try:
+            self._trends.load(HISTORY_PATH)
+        except Exception:
+            logger.exception("Could not read the usage history; the forecast starts from now")
+
     def _refresh_locked(self, force: bool = False) -> None:
+        self._load_history()
         try:
             self._check_codex_resets()
         except Exception:
@@ -182,6 +203,8 @@ class CodexBarLinuxApp:
 
     def _accept(self, usages: list[ProviderUsage]) -> None:
         """Show new readings first; storage or notification problems never hide them."""
+        self._load_history()
+        self._trends.add(usages)
         self._usages = usages
         self._updated_at = datetime.now(timezone.utc)
         self._show()
@@ -233,12 +256,15 @@ class CodexBarLinuxApp:
             # Another person's numbers are neither a reset nor a new threshold.
             for slot in ("session", "weekly", "tertiary"):
                 stored.pop(f"{key}:{slot}", None)
+                self._state.setdefault("forecasts", {}).pop(f"{key}:{slot}", None)
         windows = self._window_percentages(usages)
         for key, label, pct, reset in windows:
             prev = stored.get(key, {}).get("used_percent")
             if isinstance(prev, int):
                 self._maybe_notify_transition(label, prev, pct, reset)
             stored[key] = {"used_percent": pct, "reset_description": reset}
+
+        self._check_forecasts(usages)
 
         alerted = self._state.get("expired_sign_ins")
         due, self._state["expired_sign_ins"] = new_expired_sign_ins(usages, alerted)
@@ -248,6 +274,31 @@ class CodexBarLinuxApp:
                 usage.error,
                 sound="dialog-warning",
             )
+
+    def _check_forecasts(self, usages: list[ProviderUsage]) -> None:
+        """Warn once per window that it will run out before its reset."""
+        if not self.config.forecast_alerts:
+            return
+        warned = self._state.setdefault("forecasts", {})
+        now = datetime.now(timezone.utc)
+        for usage in usages:
+            if usage.error:
+                continue
+            for (slot, field), name in zip(SLOTS, ("Session", "Weekly", "Extra")):
+                window = getattr(usage, field)
+                forecast = self._trends.forecast(usage.key, slot, now) if window else None
+                if not is_worth_a_notice(forecast, window.used_percent if window else 0):
+                    continue
+                key = f"{usage.key}:{slot}"
+                if same_window(warned.get(key), forecast):
+                    continue
+                warned[key] = forecast.resets_at.isoformat()
+                self._notify(
+                    f"{usage_name(usage)} {name} may run out early",
+                    f"{window.used_percent}% used. At this pace it {runs_out_text(forecast, now)}, "
+                    f"before the reset at {clock_text(forecast.resets_at, now)}.",
+                    sound="message",
+                )
 
     def _switched_accounts(self, usages: list[ProviderUsage]) -> list[str]:
         """Keys whose signed-in account changed since the last good reading."""
@@ -266,7 +317,7 @@ class CodexBarLinuxApp:
     def _forget_removed_accounts(self) -> None:
         """Drop remembered values of extra accounts that are no longer configured."""
         configured = {account.key for account in self.config.accounts}
-        for name in ("windows", "identities"):
+        for name in ("windows", "identities", "forecasts"):
             values = self._state.setdefault(name, {})
             for key in [key for key in values if "@" in key and key.split(":")[0] not in configured]:
                 del values[key]
@@ -343,8 +394,10 @@ class CodexBarLinuxApp:
             return candidates[0][1]
         return ""
 
-    @staticmethod
-    def _notify(title: str, body: str, sound: Optional[str] = None) -> None:
+    def _notify(self, title: str, body: str, sound: Optional[str] = None) -> None:
+        if self._mute.active():
+            logger.info("Alerts are muted; not shown: %s", title)
+            return
         try:
             Notify.Notification.new(f"QuotaLantern · {title}", body, APP_ICON).show()
         except Exception as exc:
@@ -366,12 +419,14 @@ class CodexBarLinuxApp:
         logger.info("Starting codexbar-linux tray app...")
         threading.Thread(target=self.refresh, daemon=True).start()
         self._schedule_refresh()
+        self._theme_watch.start()
         self.tray.run()
 
     def quit(self) -> None:
         self._running = False
         if self._timer:
             self._timer.cancel()
+        self._theme_watch.stop()
         Notify.uninit()
         self.tray.quit()
         sys.exit(0)
