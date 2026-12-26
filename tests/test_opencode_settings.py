@@ -161,6 +161,19 @@ class ThresholdValidationTests(unittest.TestCase):
         self.assertTrue(self.view._save_button.get_sensitive())
         self.assertEqual(self.view._levels_error.get_text(), "")
 
+    def test_failed_save_keeps_the_dialog_open_and_says_so(self):
+        response = settings_dialog.Gtk.ResponseType.OK
+        with mock.patch.object(settings_dialog, "save_config", side_effect=OSError(28, "No space left on device")), \
+             mock.patch.object(settings_dialog.logger, "error"), \
+             mock.patch.object(self.view, "_show_save_error", wraps=self.view._show_save_error) as shown:
+            self.view._on_response(self.view.dialog, response)
+        self.saved.assert_not_called()
+        shown.assert_called_once()
+        self.assertTrue(self.view.dialog.get_visible())
+        with mock.patch.object(settings_dialog, "save_config"):
+            self.view._on_response(self.view.dialog, response)
+        self.saved.assert_called_once()
+
     def test_switches_feed_the_saved_config(self):
         self.view._provider_toggles["claude"].set_active(False)
         self.view._provider_toggles["openai-api"].set_active(True)

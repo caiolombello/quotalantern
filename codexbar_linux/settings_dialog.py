@@ -15,7 +15,7 @@ from gi.repository import GLib, GObject, Gtk
 
 from . import gtk_style
 from . import opencode_auth
-from .config import AppConfig, save_config
+from .config import REFRESH_RANGE, AppConfig, save_config
 from .desktop import private_file_status
 from .providers import CATEGORY_LABELS, PROVIDER_SPECS
 
@@ -28,6 +28,7 @@ CREDENTIAL_HINTS = [
     ("Cursor cookie", DATA_DIR / "cursor_cookie"),
     ("GLM / z.ai API key", DATA_DIR / "zai_api_key"),
     ("Anthropic admin key", DATA_DIR / "anthropic_admin_key"),
+    ("OpenAI admin key", DATA_DIR / "openai_admin_key"),
     ("Google cookies (API)", DATA_DIR / "google_cookies"),
 ]
 PILL_KINDS = ("ql-pill-ok", "ql-pill-stale", "ql-pill-error", "ql-pill-spend")
@@ -269,7 +270,7 @@ class SettingsDialog:
             return holder, button
 
         listbox = self._group(box, "Collection")
-        holder, self.refresh_spin = spin(self.config.refresh_interval_seconds, 30, 86400, "seconds")
+        holder, self.refresh_spin = spin(self.config.refresh_interval_seconds, *REFRESH_RANGE, "seconds")
         self._row(listbox, "Check every", "How often enabled providers are queried.", holder)
 
         listbox = self._group(box, "Levels")
@@ -544,10 +545,21 @@ class SettingsDialog:
                 save_config(cfg)
             except OSError as exc:
                 logger.error("Failed to save config: %s", exc)
-            else:
-                # The app refreshes by itself when providers or the GLM region change.
-                self.on_saved(cfg)
+                self._show_save_error(exc)
+                return
+            # The app refreshes by itself when providers or the GLM region change.
+            self.on_saved(cfg)
         dialog.destroy()
+
+    def _show_save_error(self, exc: OSError) -> None:
+        """Keep the edited settings open so nothing is lost silently."""
+        alert = Gtk.MessageDialog(
+            transient_for=self.dialog, modal=True, message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE, text="Settings were not saved",
+        )
+        alert.format_secondary_text(exc.strerror or str(exc))
+        alert.connect("response", lambda widget, _response: widget.destroy())
+        alert.show()
 
     def present(self) -> None:
         self.dialog.present()

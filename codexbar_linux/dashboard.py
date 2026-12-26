@@ -302,7 +302,8 @@ class DashboardWindow:
         if self._header_label is None:
             return
         reading = tray_reading(
-            self._usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical
+            self._usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical,
+            fresh_for=cfg.fresh_seconds,
         )
         loading = self._updated_at is None and not self._usages
         self._set_ring(reading)
@@ -323,7 +324,7 @@ class DashboardWindow:
         if self._next_reset:
             parts.append(format_next_reset(self._next_reset))
         if cfg.label_mode == "recommend":
-            rec_name, rec_win, rec_pct = ui.recommendation(self._usages)
+            rec_name, rec_win, rec_pct = ui.recommendation(self._usages, max_age_seconds=cfg.fresh_seconds)
             if rec_name:
                 parts.append(f"Most headroom (qualified Codex only): {rec_name} {rec_win} {rec_pct}%")
         self._subtitle_label.set_text("  ·  ".join(parts) if parts else "First reading usually takes a few seconds.")
@@ -409,7 +410,7 @@ class DashboardWindow:
 
     def _card_for(self, usage: ProviderUsage, cfg: AppConfig) -> Gtk.Widget:
         level = ui.status_level(usage, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical)
-        badge_kind, badge_text = reading_badge(usage)
+        badge_kind, badge_text = reading_badge(usage, fresh_for=cfg.fresh_seconds)
         confirmed = badge_kind == "ok"
         card = _add_classes(
             Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10), "ql-card", CARD_TONES.get(level, "")
@@ -469,7 +470,7 @@ class DashboardWindow:
 
         # Source, age and uncertainty stay visible for every reading.
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        details = " · ".join(reading_details(usage))
+        details = " · ".join(reading_details(usage, fresh_for=cfg.fresh_seconds))
         meta = _label(details, "ql-meta", wrap=True)
         meta.set_tooltip_text(details)
         footer.pack_start(meta, True, True, 0)

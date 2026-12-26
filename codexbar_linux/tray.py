@@ -23,6 +23,7 @@ from .gtk_runtime import load_appindicator
 
 _, AppIndicator3 = load_appindicator()
 
+from . import __version__
 from .config import AppConfig
 from .core.models import ProviderUsage, UsageWindow
 from .dashboard import DashboardWindow
@@ -92,7 +93,10 @@ class TrayApp:
 
         # Ring context first: what the icon shows, its source and age, coverage.
         # The full ring policy and segment list live in the title/tooltip.
-        reading = tray_reading(usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical)
+        reading = tray_reading(
+            usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical,
+            fresh_for=cfg.fresh_seconds,
+        )
         rows = menu_rows(reading)
         header = self._build_header_label(usages, next_reset, cfg, confirmed=reading.percent is not None)
         if header:
@@ -185,7 +189,7 @@ class TrayApp:
         # The ring rows above already name the most-used window; only the
         # opt-in headroom heuristic adds something here.
         if cfg.label_mode == "recommend":
-            best_name, best_window, best_pct = ui.recommendation(usages)
+            best_name, best_window, best_pct = ui.recommendation(usages, max_age_seconds=cfg.fresh_seconds)
             if best_name:
                 parts.append(f"Most headroom: {best_name} {best_window} ({best_pct}%)")
 
@@ -241,7 +245,7 @@ class TrayApp:
         )
         emoji = ui.status_emoji(level)
         name = ui.display_name(usage.provider)
-        badge_kind, badge = reading_badge(usage)
+        badge_kind, badge = reading_badge(usage, fresh_for=cfg.fresh_seconds)
         confirmed = ui.has_usage_data(usage) and badge_kind == "ok"
         if ui.has_usage_data(usage) and badge_kind in ("stale", "neutral"):
             emoji = "⚪"  # color only for confirmed readings
@@ -308,7 +312,7 @@ class TrayApp:
                     ring = self._neutral_ring(badge)
                 submenu.append(self._window_item(window_name, window, ring, cfg.meter_style))
 
-        for detail in detail_rows(usage):
+        for detail in detail_rows(usage, fresh_for=cfg.fresh_seconds):
             self._plain_row(submenu, detail, sensitive=False)
 
         self._append_refresh_provider_item(submenu, usage.provider)
@@ -443,7 +447,7 @@ class TrayApp:
     def _show_about(self) -> None:
         dialog = Gtk.AboutDialog()
         dialog.set_program_name(APP_NAME)
-        dialog.set_version("0.1.0-alpha.5")
+        dialog.set_version(__version__)
         dialog.set_comments(
             "AI usage, quotas, resets and costs in your Linux tray.\n"
             "Every reading shows its source and age; unknown is never zero."
@@ -464,7 +468,7 @@ class TrayApp:
         """Panel label (shown by GNOME, ignored by Plasma): the ring's own label
         unless the opt-in headroom heuristic has a qualified answer."""
         if cfg.label_mode == "recommend":
-            best_name, _, best_pct = ui.recommendation(usages)
+            best_name, _, best_pct = ui.recommendation(usages, max_age_seconds=cfg.fresh_seconds)
             if best_name:
                 return f"{best_name} {best_pct}%"
         return fallback
@@ -493,7 +497,8 @@ class TrayApp:
     def _apply_status_icon(self) -> None:
         cfg = self._cfg()
         reading = tray_reading(
-            self._last_usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical
+            self._last_usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical,
+            fresh_for=cfg.fresh_seconds,
         )
         directory = os.path.dirname(self.icon_paths["neutral"])
         # Several providers: one segment each, so one exhausted service does

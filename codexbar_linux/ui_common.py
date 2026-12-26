@@ -7,6 +7,7 @@ import math
 from datetime import datetime, timezone
 from typing import Optional
 
+from .config import FRESH_SECONDS
 from .core.models import ProviderUsage, UsageWindow
 from .providers import DISPLAY_NAMES
 
@@ -235,7 +236,7 @@ def recommendation(
     usages: list[ProviderUsage],
     *,
     now: Optional[datetime] = None,
-    max_age_seconds: float = 600.0,
+    max_age_seconds: float = FRESH_SECONDS,
 ) -> tuple[str, str, int]:
     """Compare only fresh, known time-quota sources with identical constraints.
 

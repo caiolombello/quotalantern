@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -27,6 +28,8 @@ DEFAULT_ENABLED_PROVIDERS: list[str] = [
 ]
 
 METER_STYLES = ("gauge", "bars")
+REFRESH_RANGE = (30, 86400)  # seconds, as offered in Settings
+FRESH_SECONDS = 600  # a reading older than this is not current, unless refreshes are rarer
 
 DEFAULT_OPEN_URLS: dict[str, str] = {
     "codex": "https://chatgpt.com/codex/settings/usage",
@@ -64,16 +67,35 @@ class AppConfig:
     codex_resets_hint_alerts: bool = True  # AI-forecast hints also notify
     open_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_OPEN_URLS))
 
+    @property
+    def fresh_seconds(self) -> int:
+        """How long a reading stays current: it must outlive one refresh cycle."""
+        return max(FRESH_SECONDS, self.refresh_interval_seconds + 120)
+
     def is_enabled(self, provider_id: str) -> bool:
         return provider_id in self.enabled_providers
 
 
-def _coerce_positive_int(value: Any, default: int) -> int:
-    if isinstance(value, int) and value > 0:
-        return value
-    if isinstance(value, str) and value.isdigit() and int(value) > 0:
-        return int(value)
-    return default
+def _bounded_int(value: Any, default: int, lower: int, upper: int) -> int:
+    """Integer kept inside the range Settings offers; anything else is the default."""
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        value = int(value[:9])
+    if type(value) is not int or value <= 0:
+        return default
+    return max(lower, min(upper, value))
+
+
+def _keep_invalid_config() -> None:
+    """Copy an unusable settings file aside so saving Settings cannot erase it."""
+    try:
+        backup = CONFIG_PATH.with_name("config.invalid.json")
+        backup.unlink(missing_ok=True)
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(CONFIG_PATH.read_bytes())
+        logger.warning("Using default settings; the invalid file was copied to %s", backup)
+    except OSError as exc:
+        logger.warning("Using default settings; could not copy the invalid file: %s", exc)
 
 
 def _ensure_private_config_dir() -> None:
@@ -91,31 +113,30 @@ def load_config() -> AppConfig:
         return cfg
 
     try:
-        data = json.loads(CONFIG_PATH.read_text())
-    except (json.JSONDecodeError, OSError) as exc:
+        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("settings must be a JSON object")
+    except OSError as exc:
         logger.warning("Failed to read config %s: %s", CONFIG_PATH, exc)
         return AppConfig()
-
-    if not isinstance(data, dict):
+    except ValueError as exc:
+        logger.warning("Invalid config %s: %s", CONFIG_PATH, exc)
+        _keep_invalid_config()
         return AppConfig()
 
     cfg = AppConfig()
-    cfg.refresh_interval_seconds = _coerce_positive_int(
-        data.get("refresh_interval_seconds"), cfg.refresh_interval_seconds
+    cfg.refresh_interval_seconds = _bounded_int(
+        data.get("refresh_interval_seconds"), cfg.refresh_interval_seconds, *REFRESH_RANGE
     )
-    cfg.threshold_info = _coerce_positive_int(data.get("threshold_info"), cfg.threshold_info)
-    cfg.threshold_warning = _coerce_positive_int(
-        data.get("threshold_warning"), cfg.threshold_warning
-    )
-    cfg.threshold_critical = _coerce_positive_int(
-        data.get("threshold_critical"), cfg.threshold_critical
-    )
-    cfg.reset_drop_percent = _coerce_positive_int(
-        data.get("reset_drop_percent"), cfg.reset_drop_percent
-    )
-    cfg.recovery_below_percent = _coerce_positive_int(
-        data.get("recovery_below_percent"), cfg.recovery_below_percent
-    )
+    for name in ("threshold_info", "threshold_warning", "threshold_critical",
+                 "reset_drop_percent", "recovery_below_percent"):
+        setattr(cfg, name, _bounded_int(data.get(name), getattr(cfg, name), 1, 100))
+    if not cfg.threshold_info <= cfg.threshold_warning < cfg.threshold_critical:
+        logger.warning("Alert levels are out of order in %s; using the default levels", CONFIG_PATH)
+        default = AppConfig()
+        cfg.threshold_info = default.threshold_info
+        cfg.threshold_warning = default.threshold_warning
+        cfg.threshold_critical = default.threshold_critical
 
     enabled = data.get("enabled_providers")
     if isinstance(enabled, list) and all(isinstance(x, str) for x in enabled):

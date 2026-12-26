@@ -4,6 +4,8 @@ import argparse
 import json
 import sys
 
+from . import __version__
+
 
 def _json_output() -> None:
     from .codexbar import fetch_all
@@ -15,7 +17,11 @@ def _json_output() -> None:
 
 
 def argument_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        prog="quotalantern",
+        description="AI usage, quotas, resets and costs in your Linux tray. Run without options to start the tray.",
+    )
+    parser.add_argument("--version", action="version", version=f"QuotaLantern {__version__}")
     parser.add_argument("--json", action="store_true", help="Print one usage snapshot as JSON and exit")
     parser.add_argument(
         "--check",
