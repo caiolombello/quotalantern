@@ -1,18 +1,21 @@
 """OpenCode Go provider backed by the Console API and QuotaLantern OAuth."""
 
 from datetime import datetime, timezone
+from typing import Optional
 
+from ..accounts import Account
 from ..core.models import ProviderUsage, UsageWindow
 from ..opencode_provider import fetch_opencode_stats
 
 
-def fetch_opencode_go_usage() -> list[ProviderUsage]:
-    stats = fetch_opencode_stats()
+def fetch_opencode_go_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
+    stats = fetch_opencode_stats(location=account.location if account else None)
     usage = ProviderUsage(
         provider="opencode-go",
         source="console-api",
         login_method=f"{stats.plan} (OAuth)",
         error=stats.error,
+        identity=stats.workspace_id or None,
     )
     if not stats.usage_available:
         return [usage]

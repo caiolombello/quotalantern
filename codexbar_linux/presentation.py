@@ -8,7 +8,7 @@ from . import ui_common as ui
 
 APP_NAME = "QuotaLantern"
 
-def reading_details(usage, now=None):
+def reading_details(usage, now=None, fresh_for=ui.FRESH_SECONDS):
     now = now or datetime.now(timezone.utc)
     source = f"Source: {usage.source or 'unknown'}"
     stamp = usage.updated_at
@@ -18,9 +18,11 @@ def reading_details(usage, now=None):
     else:
         delta = now - stamp
         age = f"Updated: {ui.human_age(delta)}"
-        timing = "recent" if delta.total_seconds() <= 600 else "older than 10 min"
+        timing = "recent" if delta.total_seconds() <= fresh_for else f"older than {fresh_for // 60} min"
     if ui.is_stale(usage.error):
         state = "Cached / stale — not confirmed now"
+    elif ui.is_soft_status(usage.error) and not ui.has_usage_data(usage):
+        state = "Not connected — no reading yet"
     elif usage.error:
         state = "Attention — collection reported a problem"
     elif ui.monetary_label(usage) and not ui.has_usage_data(usage):
@@ -61,11 +63,11 @@ class TrayReading:
 
 
 SINGLE_RING_POLICY = "Ring: one reported window; largest consumed fraction, not total quota."
-SEGMENTED_RING_POLICY = "Ring: one segment per provider, clockwise from the top; never a total or average."
+SEGMENTED_RING_POLICY = "Ring: one segment per account, clockwise from the top; never a total or average."
 
 
-def tray_reading(usages, now=None, warn_at=70, crit_at=90):
-    """Select ONE window per provider, never add or average incompatible allowances.
+def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SECONDS):
+    """Select ONE window per account, never add or average incompatible allowances.
 
     With one provider the ring is that provider's largest consumed fraction.
     With several, each connected provider gets its own ring segment (in the
@@ -87,15 +89,15 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90):
         spec = PROVIDER_BY_ID.get(usage.provider)
         if spec is None or spec.category != "subscription":
             continue
-        name = ui.display_name(usage.provider)
+        name = ui.usage_name(usage)
         stamp = usage.updated_at
         dated = isinstance(stamp, datetime) and stamp.tzinfo is not None and stamp.utcoffset() is not None
         age = (now - stamp).total_seconds() if dated else None
-        windows = [(label, w) for label, w in (("Primary", usage.primary), ("Secondary", usage.secondary), ("Tertiary", usage.tertiary)) if w]
+        windows = [(label, w) for label, w in (("Session", usage.primary), ("Weekly", usage.secondary), ("Extra", usage.tertiary)) if w]
         valid = bool(windows) and all(type(w.used_percent) is int and 0 <= w.used_percent <= 100 for _, w in windows)
-        stale = ui.is_stale(usage.error) or (valid and age is not None and age > 600)
+        stale = ui.is_stale(usage.error) or (valid and age is not None and age > fresh_for)
         has_stale |= stale
-        if usage.error or age is None or not 0 <= age <= 600 or not valid:
+        if usage.error or age is None or not 0 <= age <= fresh_for or not valid:
             # Not-connected adapters stay out of the ring and its coverage
             # note; anything else keeps a neutral segment so missing data is
             # visible, never an empty arc.
@@ -105,9 +107,9 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90):
             continue
         own = []
         for label, window in windows:
-            duration = window.window_minutes
-            if type(duration) is int and duration > 0:
-                label += f" ({duration // 60}h)" if duration % 60 == 0 else f" ({duration}m)"
+            span = window_span(window.window_minutes)
+            if span:
+                label += f" ({span})"
             own.append((window.used_percent, usage, label))
         candidates.extend(own)
         pct, _, window = max(own, key=lambda item: item[0])
@@ -115,8 +117,8 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90):
     if candidates:
         pct, usage, window = max(candidates, key=lambda item: item[0])
         state = level(pct)
-        label = f"{ui.display_name(usage.provider)} {window}: {pct}% used"
-        details = reading_details(usage, now)
+        label = f"{ui.usage_name(usage)} {window}: {pct}% used"
+        details = reading_details(usage, now, fresh_for)
         context = (f"{details[0]} · {details[1]}",)
         lines = [label, *details]
         if len(segments) >= 2:
@@ -130,7 +132,7 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90):
         label = "Cached / stale — quota unconfirmed" if has_stale else "Quota unknown"
         description = "\n".join((label, SINGLE_RING_POLICY))
         for usage in usages:
-            description += "\n" + ui.display_name(usage.provider) + " · " + " · ".join(reading_details(usage, now)[:2])
+            description += "\n" + ui.usage_name(usage) + " · " + " · ".join(reading_details(usage, now, fresh_for)[:2])
     unconfirmed_text = "Unconfirmed: " + "; ".join(unconfirmed) if unconfirmed else ""
     if unconfirmed_text:
         description += "\n" + unconfirmed_text
@@ -142,7 +144,7 @@ def tray_icon_name(usages, now=None, warn_at=70, crit_at=90):
     return "neutral" if state in ("unknown", "stale") else state
 
 
-def reading_badge(usage, now=None):
+def reading_badge(usage, now=None, fresh_for=ui.FRESH_SECONDS):
     """Short status pill (kind, text). Text carries a symbol, never color alone."""
     now = now or datetime.now(timezone.utc)
     if ui.is_stale(usage.error):
@@ -156,7 +158,7 @@ def reading_badge(usage, now=None):
     stamp = usage.updated_at
     if not isinstance(stamp, datetime) or stamp.tzinfo is None or stamp.utcoffset() is None or stamp > now:
         return "neutral", "? Unverified"
-    if (now - stamp).total_seconds() > 600:
+    if (now - stamp).total_seconds() > fresh_for:
         return "neutral", "◷ Older"
     return "ok", "✓ Fresh"
 
@@ -172,9 +174,9 @@ def window_span(minutes):
     return f"{minutes}m"
 
 
-def detail_rows(usage, now=None):
+def detail_rows(usage, now=None, fresh_for=ui.FRESH_SECONDS):
     """Submenu context: source and age on one row; the state only when it adds something."""
-    source, age, state = reading_details(usage, now)
+    source, age, state = reading_details(usage, now, fresh_for)
     rows = [f"{source} · {age}"]
     if state != "Reported usage — recent":
         rows.append(state)
@@ -240,14 +242,12 @@ def window_row(name, window, now=None):
 
 
 def format_next_reset(next_reset: str) -> str:
-    """'codex Session | resets in 2h' → 'Next reset: Codex Session — resets in 2h'."""
+    """'Codex · Work Session | resets in 2h' → 'Next reset: Codex · Work Session — resets in 2h'."""
     if not next_reset:
         return ""
     name, _, when = next_reset.partition(" | ")
-    provider, _, window = name.partition(" ")
-    pretty = " ".join(part for part in (ui.display_name(provider), window) if part)
     when = ui.clean_reset(_without_window_label(when.strip()))
-    return f"Next reset: {pretty} — {when}" if when else f"Next reset: {pretty}"
+    return f"Next reset: {name} — {when}" if when else f"Next reset: {name}"
 
 
 def format_interval(seconds: int) -> str:

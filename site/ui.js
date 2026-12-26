@@ -28,7 +28,7 @@ function ringSVG(pct, state, { center = 'facho', palette = 'app' } = {}) {
   return svg + '</svg>';
 }
 
-/* Two or more providers: one segment each, clockwise from the top, in the
+/* Two or more accounts: one segment each, clockwise from the top, in the
    enabled-provider order; same gap rule as segmented_gauge_svg(). */
 function arcPath(start, end) {
   const pt = deg => { const a = deg * Math.PI / 180; return `${(16 + R * Math.sin(a)).toFixed(3)} ${(16 - R * Math.cos(a)).toFixed(3)}`; };
@@ -117,7 +117,7 @@ function setupRingFigure() {
 const FRESH = 'Source: oauth · Updated: just now · Reported usage — recent';
 const SCENARIOS = {
   normal: {
-    ring: [42, 'ok'], segments: [[42, 'ok'], [27, 'ok']], label: 'Codex Primary (5h): 42% used',
+    ring: [42, 'ok'], segments: [[42, 'ok'], [27, 'ok']], label: 'Codex Session (5h): 42% used',
     sub: 'Last check just now  ·  Next reset: Codex Session — resets in 2h',
     sections: [['ACTIVE', [
       { name: 'Codex', pill: ['ok', '✓ Fresh'], pct: [42, 'ok'], plan: 'Pro', meters: [['Session · 5h', 42, 'ok', 'resets in 2h'], ['Weekly · 7d', 31, 'ok', 'resets in 4d']], details: FRESH },
@@ -128,7 +128,7 @@ const SCENARIOS = {
     ], false]],
   },
   near: {
-    ring: [96, 'critical'], segments: [[88, 'warning'], [96, 'critical']], label: 'Claude Primary (5h): 96% used',
+    ring: [96, 'critical'], segments: [[88, 'warning'], [96, 'critical']], label: 'Claude Session (5h): 96% used',
     sub: 'Last check 1m ago  ·  Next reset: Claude Session — resets in 41m',
     sections: [
       ['AT THE LIMIT', [
@@ -155,7 +155,7 @@ const SCENARIOS = {
         { name: 'Gemini', tone: 'error', pill: ['error', '! Error'], error: 'HTTP 500 from quota endpoint', fix: 'Fix: Sign in via Antigravity CLI (agy) or ~/.gemini/oauth_creds.json', details: 'Source: oauth · Updated: unknown · Attention — collection reported a problem' },
       ]],
       ['NOT CONNECTED', [
-        { name: 'Cursor', pill: ['neutral', '○ Not connected'], soft: 'Not signed in — cookie missing', fix: 'Fix: Save Cookie header to cursor_cookie (chmod 600)', details: 'Source: web · Updated: unknown · Attention — collection reported a problem' },
+        { name: 'Cursor', pill: ['neutral', '○ Not connected'], soft: 'Not signed in — cookie missing', fix: 'Fix: Save Cookie header to cursor_cookie (chmod 600)', details: 'Source: web · Updated: unknown · Not connected — no reading yet' },
       ]],
     ],
   },

@@ -82,11 +82,25 @@ def _kde_theme() -> Optional[str]:
     return None
 
 
+def _forced_theme(values: Mapping[str, str]) -> Optional[str]:
+    override = values.get("CODEXBAR_THEME", "").strip().lower()
+    return override if override in {"dark", "light"} else None
+
+
+def theme_is_forced(env: Optional[Mapping[str, str]] = None) -> bool:
+    return _forced_theme(os.environ if env is None else env) is not None
+
+
 def detect_desktop_theme(env: Optional[Mapping[str, str]] = None) -> str:
     """Detect a dark/light preference on Plasma, GNOME, and generic GTK desktops."""
+    return current_theme(env) or "light"
+
+
+def current_theme(env: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """The desktop's theme, or None when no desktop tool answered."""
     values = os.environ if env is None else env
-    override = values.get("CODEXBAR_THEME", "").strip().lower()
-    if override in {"dark", "light"}:
+    override = _forced_theme(values)
+    if override:
         return override
 
     if is_plasma_session(values):
@@ -109,7 +123,7 @@ def detect_desktop_theme(env: Optional[Mapping[str, str]] = None) -> str:
     )
     if gtk_theme and "dark" in gtk_theme.lower():
         return "dark"
-    return "light"
+    return "light" if color_scheme or gtk_theme else None
 
 
 def status_notifier_available() -> bool:

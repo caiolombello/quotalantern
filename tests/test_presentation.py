@@ -100,13 +100,22 @@ class TrayUncertaintyTests(unittest.TestCase):
         self.assertEqual(tray_icon_name([usage],now=self.now,warn_at=75,crit_at=95),"warning")
         self.assertEqual(tray_icon_name([usage],now=self.now,warn_at=70,crit_at=80),"critical")
 
+    def test_not_connected_provider_is_not_described_as_a_failure(self):
+        offline = ProviderUsage(provider="zen", source="web", error="Not signed in — cookie missing")
+        broken = ProviderUsage(provider="claude", source="oauth", error="usage endpoint HTTP 503")
+        self.assertIn("Not connected", reading_details(offline, self.now)[2])
+        self.assertIn("reported a problem", reading_details(broken, self.now)[2])
+        # A row that shows a percentage never claims there is no reading.
+        offline.primary = UsageWindow(20, 300)
+        self.assertNotIn("no reading", reading_details(offline, self.now)[2])
+
     def test_mixed_providers_select_one_named_window_not_an_average(self):
         usages = [ProviderUsage(provider="codex", source="synthetic", primary=UsageWindow(20, 300), updated_at=self.now),
                   ProviderUsage(provider="claude", source="synthetic", secondary=UsageWindow(80, 10080), updated_at=self.now),
                   ProviderUsage(provider="gemini-api", source="synthetic", primary=UsageWindow(100), updated_at=self.now)]
         reading = tray_reading(usages, now=self.now)
         self.assertEqual(reading.percent, 80)
-        self.assertIn("Claude Secondary (168h)", reading.label)
+        self.assertIn("Claude Weekly (7d)", reading.label)
         # Two subscriptions share the ring as segments; costs never enter it.
         self.assertIn("never a total or average", reading.description)
         self.assertEqual([(s.provider, s.percent) for s in reading.segments], [("Codex", 20), ("Claude", 80)])
@@ -185,8 +194,8 @@ class InterfaceCopyTests(unittest.TestCase):
     def test_window_and_reset_labels(self):
         from codexbar_linux.presentation import format_interval, format_next_reset, window_span
         self.assertEqual([window_span(m) for m in (300, 10080, 1440, 45, None, 0, True)], ["5h", "7d", "1d", "45m", "", "", ""])
-        self.assertEqual(format_next_reset("codex Session | resets in 2h"), "Next reset: Codex Session — resets in 2h")
-        self.assertEqual(format_next_reset("claude Session | Session (5h): resets in 3h"), "Next reset: Claude Session — resets in 3h")
+        self.assertEqual(format_next_reset("Codex · Work Session | resets in 2h"), "Next reset: Codex · Work Session — resets in 2h")
+        self.assertEqual(format_next_reset("Claude Session | Session (5h): resets in 3h"), "Next reset: Claude Session — resets in 3h")
         self.assertEqual(format_next_reset("unknown-id Weekly | 14:30"), "Next reset: unknown-id Weekly — 14:30")
         self.assertEqual(format_next_reset(""), "")
         self.assertEqual([format_interval(s) for s in (300, 3600, 90)], ["5 min", "1 h", "90 s"])
@@ -347,7 +356,7 @@ class TraySegmentedIconTests(unittest.TestCase):
                 icon = Path(app.indicator.set_icon_full.call_args.args[0]).read_text()
                 self.assertIn("segments: critical 100, ok 20", icon)
                 self.assertIn("Segments: Codex 100% · Claude 20%", app.indicator.set_title.call_args.args[0])
-                self.assertEqual(app.indicator.set_label.call_args.args[0], "Codex Primary (5h): 100% used")
+                self.assertEqual(app.indicator.set_label.call_args.args[0], "Codex Session (5h): 100% used")
                 # Saving new levels re-colors the ring at once, not on the next minute tick.
                 config = AppConfig(threshold_warning=10, threshold_critical=101)
                 app._on_settings_saved(config)

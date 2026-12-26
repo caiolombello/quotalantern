@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from ..accounts import Account, fingerprint, read_secret
 from ..core.models import ProviderUsage, UsageWindow
 from ..core.resilience import RetryConfig, retry
 
@@ -28,7 +29,9 @@ REGION_BASES = {
 }
 
 
-def _load_api_key() -> Optional[str]:
+def _load_api_key(account: Optional[Account] = None) -> Optional[str]:
+    if account:
+        return read_secret(account)
     for env_name in ("Z_AI_API_KEY", "ZAI_API_KEY", "GLM_API_KEY"):
         value = os.environ.get(env_name, "").strip()
         if value:
@@ -131,14 +134,14 @@ def _to_window(limit_entry: dict[str, Any]) -> UsageWindow:
 
 
 @retry(RetryConfig(max_tries=2, backoff=1.0))
-def fetch_glm_usage() -> list[ProviderUsage]:
-    api_key = _load_api_key()
+def fetch_glm_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
+    api_key = _load_api_key(account)
     if not api_key:
         return [
             ProviderUsage(
                 provider="glm",
                 source="api",
-                error=(
+                error="GLM API key missing for this account. Add it in Settings → Accounts" if account else (
                     "GLM API key missing. Set Z_AI_API_KEY or write key to "
                     f"{KEY_FILE} (chmod 600)"
                 ),
@@ -231,6 +234,7 @@ def fetch_glm_usage() -> list[ProviderUsage]:
             provider="glm",
             source="api",
             login_method=plan_s,
+            identity=fingerprint(api_key),
             primary=primary,
             secondary=secondary,
             tertiary=tertiary,

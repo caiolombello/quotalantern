@@ -13,12 +13,14 @@ import logging
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from ..accounts import Account, read_secret
 from ..core.models import ProviderUsage, UsageWindow
 from ..core.resilience import RetryConfig, retry
 
@@ -76,20 +78,17 @@ def _firefox_cookie_header() -> Optional[str]:
     for cookies_db in ff_root.glob("*/cookies.sqlite"):
         try:
             # Copy to temp — Firefox may lock the live DB
-            with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as tmp:
-                tmp_path = Path(tmp.name)
-            tmp_path.write_bytes(cookies_db.read_bytes())
-            con = sqlite3.connect(f"file:{tmp_path}?mode=ro", uri=True)
-            cur = con.cursor()
-            cur.execute(
-                """
-                SELECT name, value FROM moz_cookies
-                WHERE host LIKE '%cursor.com%' OR host LIKE '%cursor.sh%'
-                """
-            )
-            rows = cur.fetchall()
-            con.close()
-            tmp_path.unlink(missing_ok=True)
+            # in a private directory that is removed even when reading fails.
+            with tempfile.TemporaryDirectory(prefix="quotalantern-") as private:
+                copy = Path(private) / "cookies.sqlite"
+                copy.write_bytes(cookies_db.read_bytes())
+                with closing(sqlite3.connect(f"file:{copy}?mode=ro", uri=True)) as con:
+                    rows = con.execute(
+                        """
+                        SELECT name, value FROM moz_cookies
+                        WHERE host LIKE '%cursor.com%' OR host LIKE '%cursor.sh%'
+                        """
+                    ).fetchall()
         except Exception as exc:
             logger.debug("Cursor: firefox cookie read failed for %s: %s", cookies_db, exc)
             continue
@@ -105,7 +104,11 @@ def _firefox_cookie_header() -> Optional[str]:
     return None
 
 
-def _load_cookie_header() -> Optional[str]:
+def _load_cookie_header(account: Optional[Account] = None) -> Optional[str]:
+    if account:
+        # Never the browser session: it belongs to the main account.
+        saved = read_secret(account)
+        return _sanitize_cookie(saved) if saved else None
     return _load_manual_cookie() or _firefox_cookie_header()
 
 
@@ -209,14 +212,14 @@ def _window_auto_api(individual: dict[str, Any]) -> Optional[UsageWindow]:
 
 
 @retry(RetryConfig(max_tries=2, backoff=1.0))
-def fetch_cursor_usage() -> list[ProviderUsage]:
-    cookie = _load_cookie_header()
+def fetch_cursor_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
+    cookie = _load_cookie_header(account)
     if not cookie:
         return [
             ProviderUsage(
                 provider="cursor",
                 source="web",
-                error=(
+                error="Cursor session missing for this account. Add its cookie in Settings → Accounts" if account else (
                     "Cursor session missing. Save Cookie header to "
                     f"{COOKIE_FILE} (chmod 600) or set CURSOR_COOKIE. "
                     "Copy WorkosCursorSessionToken from cursor.com in the browser."
@@ -288,6 +291,7 @@ def fetch_cursor_usage() -> list[ProviderUsage]:
             provider="cursor",
             source="web",
             account_email=email,
+            identity=email,
             login_method=plan,
             primary=primary,
             secondary=secondary,

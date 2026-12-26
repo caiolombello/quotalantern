@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Optional
 
+from ..accounts import Account, login_folder
 from ..core.models import ProviderUsage, UsageWindow
 
 BILLING_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
@@ -26,6 +25,7 @@ class _GrokCredentials:
     access_token: str
     email: Optional[str]
     expires_at: Optional[datetime]
+    renewable: bool = False  # Grok Build can renew it without a new sign-in
 
 
 class _GrokAuthError(ValueError):
@@ -82,13 +82,12 @@ def _credentials_from_payload(payload: Any) -> _GrokCredentials:
         access_token=token,
         email=email,
         expires_at=_parse_datetime(entry.get("expires_at")),
+        renewable=bool(entry.get("refresh_token")),
     )
 
 
-def _load_credentials() -> _GrokCredentials:
-    configured_home = os.environ.get("GROK_HOME", "").strip()
-    grok_home = Path(configured_home).expanduser() if configured_home else Path.home() / ".grok"
-    auth_path = grok_home / "auth.json"
+def _load_credentials(account: Optional[Account] = None) -> _GrokCredentials:
+    auth_path = login_folder("grok", account) / "auth.json"
     try:
         payload = json.loads(auth_path.read_text())
     except FileNotFoundError as exc:
@@ -187,9 +186,9 @@ def _parse_billing(payload: Any, now: Optional[datetime] = None) -> UsageWindow:
     )
 
 
-def fetch_grok_usage() -> list[ProviderUsage]:
+def fetch_grok_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
     try:
-        credentials = _load_credentials()
+        credentials = _load_credentials(account)
     except _GrokAuthError as exc:
         return [ProviderUsage(provider="grok", source="oauth", error=str(exc))]
 
@@ -199,7 +198,8 @@ def fetch_grok_usage() -> list[ProviderUsage]:
                 provider="grok",
                 source="oauth",
                 account_email=credentials.email,
-                error="Grok session expired. Run `grok login`",
+                error="Grok session is idle. Use Grok once to renew it"
+                if credentials.renewable else "Grok session expired. Run `grok login`",
             )
         ]
 
@@ -248,6 +248,7 @@ def fetch_grok_usage() -> list[ProviderUsage]:
             provider="grok",
             source="oauth",
             account_email=credentials.email,
+            identity=credentials.email,
             secondary=weekly,
             updated_at=datetime.now(timezone.utc),
         )

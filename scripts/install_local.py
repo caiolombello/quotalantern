@@ -5,8 +5,16 @@ import argparse,hashlib,json,os,platform,shutil,subprocess,sys,time
 parser=argparse.ArgumentParser()
 parser.add_argument('--dry-run',action='store_true')
 parser.add_argument('--enable-autostart',action='store_true')
+parser.add_argument('--uninstall',action='store_true',help='Remove the installed app; settings, history and sign-ins stay')
+parser.add_argument('--purge',action='store_true',help='With --uninstall: also delete settings, history, saved keys and extra accounts')
+parser.add_argument('--yes',action='store_true',help='With --uninstall --purge: do not ask for confirmation')
 args=parser.parse_args()
+if (args.purge or args.yes) and not args.uninstall:parser.error('--purge and --yes only work with --uninstall')
 source=Path(__file__).resolve().parent.parent
+if args.uninstall:
+    sys.path.insert(0,str(source))
+    from codexbar_linux.uninstall import uninstall
+    sys.exit(uninstall(purge=args.purge,dry_run=args.dry_run,assume_yes=args.yes))
 home=Path.home()
 base=home/'.local/share/codexbar-linux'
 build=json.loads((source/'BUILD.json').read_text())

@@ -10,7 +10,7 @@ import logging
 import os
 import subprocess
 import webbrowser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 import gi
@@ -23,10 +23,14 @@ from .gtk_runtime import load_appindicator
 
 _, AppIndicator3 = load_appindicator()
 
+from . import __version__
 from .config import AppConfig
 from .core.models import ProviderUsage, UsageWindow
 from .dashboard import DashboardWindow
+from .forecast import SLOTS, UsageTrends, clock_text, runs_out_text
+from .mute import INDEFINITELY, Mute, next_morning
 from .providers import PROVIDER_BY_ID
+from . import gtk_style
 from . import ui_common as ui
 from .presentation import (
     APP_NAME,
@@ -54,16 +58,20 @@ class TrayApp:
     def __init__(
         self,
         icon_paths: dict[str, str],
-        on_refresh: Callable[[], None],
+        on_refresh: Callable[..., None],
         on_refresh_provider: Callable[[str], None],
         on_quit: Callable[[], None],
         open_urls: dict[str, str] | None = None,
         get_config: Optional[Callable[[], AppConfig]] = None,
         on_config_saved: Optional[Callable[[AppConfig], None]] = None,
         icon_theme: str = "dark",
+        trends: Optional[UsageTrends] = None,
+        mute: Optional[Mute] = None,
     ):
         self.icon_paths = icon_paths
         self.icon_theme = icon_theme
+        self.trends = trends or UsageTrends()
+        self.mute = mute
         self.on_refresh = on_refresh
         self.on_refresh_provider = on_refresh_provider
         self.on_quit = on_quit
@@ -92,7 +100,10 @@ class TrayApp:
 
         # Ring context first: what the icon shows, its source and age, coverage.
         # The full ring policy and segment list live in the title/tooltip.
-        reading = tray_reading(usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical)
+        reading = tray_reading(
+            usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical,
+            fresh_for=cfg.fresh_seconds,
+        )
         rows = menu_rows(reading)
         header = self._build_header_label(usages, next_reset, cfg, confirmed=reading.percent is not None)
         if header:
@@ -136,6 +147,8 @@ class TrayApp:
             menu.append(self._codex_resets_item(view))
 
         menu.append(Gtk.SeparatorMenuItem())
+        if getattr(self, "mute", None) is not None:
+            menu.append(self._mute_item())
         settings = Gtk.MenuItem(label="Settings…")
         settings.connect("activate", lambda *_: self._open_settings())
         menu.append(settings)
@@ -153,6 +166,32 @@ class TrayApp:
 
         menu.show_all()
         return menu
+
+    def _mute_item(self) -> Gtk.MenuItem:
+        """Silence notifications for a while; the row itself says when they are off."""
+        now = datetime.now(timezone.utc)
+        muted = self.mute.text(now)
+        item = Gtk.MenuItem(label=muted or "Mute Alerts")
+        submenu = Gtk.Menu()
+        morning = next_morning(now)
+        choices = [
+            ("For 1 Hour", lambda: datetime.now(timezone.utc) + timedelta(hours=1)),
+            ("For 4 Hours", lambda: datetime.now(timezone.utc) + timedelta(hours=4)),
+            (f"Until {clock_text(morning, now)}", lambda: morning),
+            ("Until I Turn Them On", lambda: INDEFINITELY),
+        ]
+        if muted:
+            choices.insert(0, ("Turn Alerts On", lambda: None))
+        for label, until in choices:
+            choice = Gtk.MenuItem(label=label)
+            choice.connect("activate", lambda *_, u=until: self._set_mute(u()))
+            submenu.append(choice)
+        item.set_submenu(submenu)
+        return item
+
+    def _set_mute(self, until: Optional[datetime]) -> None:
+        self.mute.until(until)
+        self._set_menu(self._last_usages, self._last_next_reset)
 
     def _set_menu(self, usages: list[ProviderUsage], next_reset: str = "") -> None:
         """Install a fresh menu; middle-click on the tray item opens the Overview."""
@@ -185,7 +224,7 @@ class TrayApp:
         # The ring rows above already name the most-used window; only the
         # opt-in headroom heuristic adds something here.
         if cfg.label_mode == "recommend":
-            best_name, best_window, best_pct = ui.recommendation(usages)
+            best_name, best_window, best_pct = ui.recommendation(usages, max_age_seconds=cfg.fresh_seconds)
             if best_name:
                 parts.append(f"Most headroom: {best_name} {best_window} ({best_pct}%)")
 
@@ -240,8 +279,8 @@ class TrayApp:
             usage, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical
         )
         emoji = ui.status_emoji(level)
-        name = ui.display_name(usage.provider)
-        badge_kind, badge = reading_badge(usage)
+        name = ui.usage_name(usage)
+        badge_kind, badge = reading_badge(usage, fresh_for=cfg.fresh_seconds)
         confirmed = ui.has_usage_data(usage) and badge_kind == "ok"
         if ui.has_usage_data(usage) and badge_kind in ("stale", "neutral"):
             emoji = "⚪"  # color only for confirmed readings
@@ -299,7 +338,8 @@ class TrayApp:
         if usage.credits_remaining is not None:
             self._plain_row(submenu, f"Credits: {usage.credits_remaining}")
 
-        for window_name, window in (("Session", usage.primary), ("Weekly", usage.secondary), ("Extra", usage.tertiary)):
+        for (slot, field), window_name in zip(SLOTS, ("Session", "Weekly", "Extra")):
+            window = getattr(usage, field)
             if window:
                 if confirmed:
                     window_level = "crit" if window.used_percent >= cfg.threshold_critical else "warn" if window.used_percent >= cfg.threshold_warning else "ok"
@@ -307,11 +347,15 @@ class TrayApp:
                 else:
                     ring = self._neutral_ring(badge)
                 submenu.append(self._window_item(window_name, window, ring, cfg.meter_style))
+                trends = getattr(self, "trends", None)
+                pace = runs_out_text(trends.forecast(usage.key, slot)) if trends and confirmed else ""
+                if pace:
+                    self._plain_row(submenu, f"At this pace, {window_name} {pace}")
 
-        for detail in detail_rows(usage):
+        for detail in detail_rows(usage, fresh_for=cfg.fresh_seconds):
             self._plain_row(submenu, detail, sensitive=False)
 
-        self._append_refresh_provider_item(submenu, usage.provider)
+        self._append_refresh_provider_item(submenu, usage)
         self._append_open_item(submenu, usage.provider)
 
         item.set_submenu(submenu)
@@ -368,11 +412,11 @@ class TrayApp:
         item.connect("activate", lambda *_: webbrowser.open(url))
         menu.append(item)
 
-    def _append_refresh_provider_item(self, menu: Gtk.Menu, provider: str) -> None:
-        label = ui.display_name(provider)
+    def _append_refresh_provider_item(self, menu: Gtk.Menu, usage: ProviderUsage) -> None:
+        label = ui.usage_name(usage)
         menu.append(Gtk.SeparatorMenuItem())
         item = Gtk.MenuItem(label=f"Refresh {label}")
-        item.connect("activate", lambda *_: self.on_refresh_provider(provider))
+        item.connect("activate", lambda *_: self.on_refresh_provider(usage.key))
         menu.append(item)
 
     def open_dashboard(self) -> None:
@@ -384,6 +428,7 @@ class TrayApp:
                 open_urls=self.open_urls,
                 on_open_settings=self._open_settings,
                 theme=self.icon_theme,
+                trends=self.trends,
             )
         self._dashboard.open_urls = self.open_urls
         self._dashboard.set_codex_resets(getattr(self, "_codex_resets", None))
@@ -412,7 +457,8 @@ class TrayApp:
             parent=parent,
             config=self.get_config(),
             on_saved=self._on_settings_saved,
-            on_refresh=self.on_refresh,
+            # A new key or sign-in must be read even if a refresh is under way.
+            on_refresh=lambda: self.on_refresh(queue=True),
             theme=self.icon_theme,
         ).present()
 
@@ -443,7 +489,7 @@ class TrayApp:
     def _show_about(self) -> None:
         dialog = Gtk.AboutDialog()
         dialog.set_program_name(APP_NAME)
-        dialog.set_version("0.1.0-alpha.5")
+        dialog.set_version(__version__)
         dialog.set_comments(
             "AI usage, quotas, resets and costs in your Linux tray.\n"
             "Every reading shows its source and age; unknown is never zero."
@@ -464,10 +510,20 @@ class TrayApp:
         """Panel label (shown by GNOME, ignored by Plasma): the ring's own label
         unless the opt-in headroom heuristic has a qualified answer."""
         if cfg.label_mode == "recommend":
-            best_name, _, best_pct = ui.recommendation(usages)
+            best_name, _, best_pct = ui.recommendation(usages, max_age_seconds=cfg.fresh_seconds)
             if best_name:
                 return f"{best_name} {best_pct}%"
         return fallback
+
+    def set_theme(self, theme: str) -> None:
+        """Redraw everything on screen for a desktop that switched to light or dark."""
+        self.icon_theme = theme
+        gtk_style.install_css(theme)
+        if self.indicator is not None:
+            self._set_menu(self._last_usages, self._last_next_reset)
+            self._apply_status_icon()
+        if self._dashboard is not None:
+            self._dashboard.set_theme(theme)
 
     def _start_countdown(self) -> None:
         if self._countdown_tag:
@@ -493,7 +549,8 @@ class TrayApp:
     def _apply_status_icon(self) -> None:
         cfg = self._cfg()
         reading = tray_reading(
-            self._last_usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical
+            self._last_usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical,
+            fresh_for=cfg.fresh_seconds,
         )
         directory = os.path.dirname(self.icon_paths["neutral"])
         # Several providers: one segment each, so one exhausted service does

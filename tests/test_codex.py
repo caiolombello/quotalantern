@@ -14,9 +14,7 @@ class CodexProviderSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             auth_path = Path(temporary) / "auth.json"
             auth_path.write_text(json.dumps({"tokens": {"access_token": "test-token"}}))
-            with mock.patch.object(
-                codex.os.path, "expanduser", return_value=str(auth_path)
-            ):
+            with mock.patch.dict(codex.os.environ, {"CODEX_HOME": temporary}):
                 auth_path.chmod(0o644)
                 self.assertIsNone(codex._load_auth_token())
                 auth_path.chmod(0o600)
@@ -35,7 +33,7 @@ class CodexProviderSecurityTests(unittest.TestCase):
             mock.patch.object(codex.urllib.request, "urlopen", side_effect=error),
         ):
             result = codex.fetch_codex_usage()
-        self.assertEqual(result[0].error, "OpenAI usage endpoint HTTP 401")
+        self.assertEqual(result[0].error, "Codex session expired. Sign in again: codex login")
         self.assertNotIn("private-account-marker", result[0].error)
         self.assertTrue(error.closed)
 

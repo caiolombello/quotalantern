@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -15,7 +16,8 @@ from gi.repository import GLib, GObject, Gtk
 
 from . import gtk_style
 from . import opencode_auth
-from .config import AppConfig, save_config
+from .accounts_page import AccountsPage
+from .config import REFRESH_RANGE, AppConfig, save_config
 from .desktop import private_file_status
 from .providers import CATEGORY_LABELS, PROVIDER_SPECS
 
@@ -28,6 +30,7 @@ CREDENTIAL_HINTS = [
     ("Cursor cookie", DATA_DIR / "cursor_cookie"),
     ("GLM / z.ai API key", DATA_DIR / "zai_api_key"),
     ("Anthropic admin key", DATA_DIR / "anthropic_admin_key"),
+    ("OpenAI admin key", DATA_DIR / "openai_admin_key"),
     ("Google cookies (API)", DATA_DIR / "google_cookies"),
 ]
 PILL_KINDS = ("ql-pill-ok", "ql-pill-stale", "ql-pill-error", "ql-pill-spend")
@@ -57,6 +60,9 @@ def _set_pill(label: Gtk.Label, text: str, kind: str = "") -> None:
 
 
 class SettingsDialog:
+    _text = staticmethod(_text)
+    _set_pill = staticmethod(_set_pill)
+
     def __init__(
         self,
         parent: Optional[Gtk.Window],
@@ -90,10 +96,12 @@ class SettingsDialog:
         content.set_spacing(0)
         content.set_border_width(0)
 
-        stack = Gtk.Stack()
+        self._stack = stack = Gtk.Stack()
         stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         stack.set_hexpand(True)
         stack.add_titled(self._page(self._build_providers_page()), "providers", "Providers")
+        self.accounts = AccountsPage(self, config.accounts)
+        stack.add_titled(self._page(self.accounts.widget), "accounts", "Accounts")
         stack.add_titled(self._page(self._build_display_page()), "display", "Display")
         stack.add_titled(self._page(self._build_thresholds_page()), "alerts", "Alerts")
         stack.add_titled(self._page(self._build_credentials_page()), "credentials", "Credentials")
@@ -178,7 +186,7 @@ class SettingsDialog:
             for spec in specs:
                 switch = Gtk.Switch()
                 switch.set_active(spec.id in self.config.enabled_providers)
-                switch.connect("notify::active", lambda *_: self._update_enabled_count())
+                switch.connect("notify::active", lambda *_: self._on_provider_toggled())
                 self._provider_toggles[spec.id] = switch
                 self._row(listbox, spec.display_name, spec.auth_hint, switch)
 
@@ -212,6 +220,14 @@ class SettingsDialog:
         self._row(listbox, "GLM region", "Which z.ai endpoint the GLM adapter queries.", self.glm_region)
         self._update_enabled_count()
         return box
+
+    def _on_provider_toggled(self) -> None:
+        self._update_enabled_count()
+        self.accounts._rebuild()
+
+    def provider_enabled(self, provider: str) -> bool:
+        toggle = self._provider_toggles.get(provider)
+        return toggle is not None and toggle.get_active()
 
     def _update_enabled_count(self) -> None:
         enabled = sum(1 for toggle in self._provider_toggles.values() if toggle.get_active())
@@ -269,7 +285,7 @@ class SettingsDialog:
             return holder, button
 
         listbox = self._group(box, "Collection")
-        holder, self.refresh_spin = spin(self.config.refresh_interval_seconds, 30, 86400, "seconds")
+        holder, self.refresh_spin = spin(self.config.refresh_interval_seconds, *REFRESH_RANGE, "seconds")
         self._row(listbox, "Check every", "How often enabled providers are queried.", holder)
 
         listbox = self._group(box, "Levels")
@@ -279,6 +295,16 @@ class SettingsDialog:
         self._row(listbox, "Warning", "Ring and bars turn amber.", holder)
         holder, self.crit_spin = spin(self.config.threshold_critical, 1, 100, "%")
         self._row(listbox, "Critical", "Ring and bars turn red.", holder)
+
+        listbox = self._group(box, "Forecast")
+        self.forecast_alerts = Gtk.Switch()
+        self.forecast_alerts.set_active(self.config.forecast_alerts)
+        self._row(
+            listbox, "Warn before a window runs out",
+            "Notify once per window when, at the current pace, it would run out well before its reset. "
+            "An estimate from your recent readings, not a promise.",
+            self.forecast_alerts,
+        )
 
         listbox = self._group(box, "Recovery")
         holder, self.reset_spin = spin(self.config.reset_drop_percent, 1, 100, "%")
@@ -393,12 +419,20 @@ class SettingsDialog:
             button.set_tooltip_text("Restrict the file to mode 600 without reading it")
             button.set_sensitive(True)
 
-    def _update_opencode_status(self) -> None:
+    @staticmethod
+    def opencode_login_status(location: Optional[Path] = None) -> str:
         try:
-            status = opencode_auth.login_status()
+            return opencode_auth.login_status(location) if location else opencode_auth.login_status()
         except Exception as exc:
             logger.warning("OpenCode status failed (%s)", type(exc).__name__)
-            status = "reconnect_required"
+            return "reconnect_required"
+
+    @staticmethod
+    def opencode_disconnect(location: Path) -> None:
+        opencode_auth.disconnect(location)
+
+    def _update_opencode_status(self) -> None:
+        status = self.opencode_login_status()
         labels = {
             "connected": ("Connected", "ok"),
             "disconnected": ("Not connected", ""),
@@ -418,20 +452,32 @@ class SettingsDialog:
         self._opencode_disconnect.set_sensitive(False)
         self._opencode_cancel.set_sensitive(True)
         self._opencode_progress.set_text("Starting sign-in…")
-        threading.Thread(target=self._run_opencode_login, args=(cancel,), daemon=True).start()
+        self.run_opencode_login(cancel, None, self._show_opencode_code, self._finish_opencode_login)
 
-    def _run_opencode_login(self, cancel: threading.Event) -> None:
+    def run_opencode_login(
+        self, cancel: threading.Event, location: Optional[Path],
+        on_code: Callable[[threading.Event, str], bool],
+        on_done: Callable[[threading.Event, bool, Optional[str]], bool],
+    ) -> None:
+        """Browser sign-in on a thread; both callbacks run on the main loop."""
+        threading.Thread(
+            target=self._run_opencode_login, args=(cancel, location, on_code, on_done), daemon=True,
+        ).start()
+
+    @staticmethod
+    def _run_opencode_login(cancel, location, on_code, on_done) -> None:
         error = None
         success = False
         try:
             attempt = opencode_auth.begin_login()
             if not cancel.is_set():
-                GLib.idle_add(self._show_opencode_code, cancel, attempt.user_code)
+                GLib.idle_add(on_code, cancel, attempt.user_code)
                 subprocess.Popen(
                     ["xdg-open", attempt.verification_url],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
-                opencode_auth.finish_login(attempt, cancel=cancel)
+                place = {"location": location} if location else {}
+                opencode_auth.finish_login(attempt, cancel=cancel, **place)
                 # A normal return means the session was durably saved, even
                 # if cancellation arrived while that final save was underway.
                 success = True
@@ -440,7 +486,7 @@ class SettingsDialog:
         except Exception as exc:
             logger.warning("OpenCode sign-in failed (%s)", type(exc).__name__)
             error = "Could not sign in. Please try again."
-        GLib.idle_add(self._finish_opencode_login, cancel, success, error)
+        GLib.idle_add(on_done, cancel, success, error)
 
     def _show_opencode_code(self, cancel: threading.Event, user_code: str) -> bool:
         if not self._destroyed and self._opencode_attempt is cancel and not cancel.is_set():
@@ -492,6 +538,7 @@ class SettingsDialog:
         self._destroyed = True
         if self._opencode_attempt is not None:
             self._opencode_attempt.set()
+        self.accounts.close()
 
     @staticmethod
     def _open_path(path: Path) -> None:
@@ -519,7 +566,8 @@ class SettingsDialog:
         order = [spec.id for spec in PROVIDER_SPECS]
         enabled_sorted = [pid for pid in order if pid in enabled]
 
-        return AppConfig(
+        return replace(
+            self.config,
             refresh_interval_seconds=int(self.refresh_spin.get_value()),
             threshold_info=int(self.info_spin.get_value()),
             threshold_warning=int(self.warn_spin.get_value()),
@@ -534,20 +582,50 @@ class SettingsDialog:
             open_dashboard_on_start=self.open_dash.get_active(),
             codex_resets_enabled=self.codex_resets.get_active(),
             codex_resets_hint_alerts=self.codex_resets_hints.get_active(),
+            forecast_alerts=self.forecast_alerts.get_active(),
             open_urls=dict(self.config.open_urls),
+            accounts=list(self.accounts.accounts),
         )
 
     def _on_response(self, dialog: Gtk.Dialog, response: int) -> None:
         if response == Gtk.ResponseType.OK:
+            if not self.accounts.finish_editing():
+                self._stack.set_visible_child_name("accounts")
+                return
             cfg = self._collect()
             try:
                 save_config(cfg)
             except OSError as exc:
                 logger.error("Failed to save config: %s", exc)
-            else:
-                # The app refreshes by itself when providers or the GLM region change.
-                self.on_saved(cfg)
+                self._show_save_error(exc)
+                return
+            failure = None
+            key_changed = False
+            try:
+                key_changed = self.accounts.commit()
+            except (OSError, ValueError) as exc:
+                logger.error("Failed to save an account key (%s)", type(exc).__name__)
+                failure = exc
+            # The app refreshes by itself when providers, accounts or the GLM region change.
+            refreshes = cfg.accounts != self.config.accounts
+            self.config = cfg
+            self.on_saved(cfg)
+            if failure is not None:
+                self._show_save_error(failure, "An account key was not saved")
+                return
+            if key_changed and not refreshes and self.on_refresh:
+                self.on_refresh()
         dialog.destroy()
+
+    def _show_save_error(self, exc: Exception, title: str = "Settings were not saved") -> None:
+        """Keep the edited settings open so nothing is lost silently."""
+        alert = Gtk.MessageDialog(
+            transient_for=self.dialog, modal=True, message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE, text=title,
+        )
+        alert.format_secondary_text(getattr(exc, "strerror", None) or str(exc))
+        alert.connect("response", lambda widget, _response: widget.destroy())
+        alert.show()
 
     def present(self) -> None:
         self.dialog.present()

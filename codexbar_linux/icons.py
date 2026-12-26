@@ -90,7 +90,7 @@ def _arc(start, end):
 
 
 def segmented_gauge_svg(segments, theme="dark", style="facho"):
-    """One ring segment per provider, clockwise from the top, in the given order.
+    """One ring segment per account, clockwise from the top, in the given order.
 
     Each segment is filled to that provider's own reported fraction and takes
     its own color, so one exhausted provider never paints the whole ring.

@@ -145,6 +145,8 @@ def project(
     providers: list[dict] = []
     seen: set[str] = set()
     for usage in usages:
+        if usage.account_id:
+            continue  # the envelope has one entry per provider: the main account
         pid = usage.provider
         if not isinstance(pid, str) or pid in seen or pid not in allowed or not _PROVIDER_ID.fullmatch(pid):
             continue
@@ -351,7 +353,7 @@ def _locked(fd: int, timeout: float) -> Iterator[None]:
         os.close(lock_fd)
 
 
-def _remove_export(paths: Paths) -> None:
+def remove_export(paths: Paths) -> None:
     with _exports(paths.state_home, False) as state:
         _remove(state, EXPORT_NAME)
 
@@ -381,13 +383,13 @@ def command(action: str, paths: Optional[Paths] = None, *, timeout: float = 5.0)
     with _exports(paths.config_home, enable) as config:
         if config is None:
             # Never enabled: nothing can publish, but clear any stray export.
-            _remove_export(paths)
+            remove_export(paths)
             return status(paths)
         with _locked(config, timeout):
             record = {"formatVersion": FORMAT_VERSION, "enabled": enable}
             _write(config, CONSENT_NAME, json.dumps(record, separators=(",", ":")).encode("ascii"))
             # Fresh consent never republishes an old reading; the next refresh does.
-            _remove_export(paths)
+            remove_export(paths)
     return status(paths)
 
 
@@ -403,11 +405,11 @@ def publish(
     paths = paths or Paths.system()
     with _exports(paths.config_home, False) as config:
         if config is None:
-            _remove_export(paths)
+            remove_export(paths)
             return False
         with _locked(config, timeout):
             if not _consent(config):
-                _remove_export(paths)
+                remove_export(paths)
                 return False
             try:
                 data = encode(project(usages, interval_seconds=interval_seconds, now_ms=now_ms))
@@ -416,6 +418,6 @@ def publish(
             except ExportError:
                 # A refused publication never leaves an older reading in place.
                 with suppress(ExportError):
-                    _remove_export(paths)
+                    remove_export(paths)
                 raise
     return True

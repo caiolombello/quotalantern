@@ -1,8 +1,9 @@
-"""GTK overview window: the tray ring in large, then one card per provider."""
+"""GTK overview window: the tray ring in large, then one card per account."""
 
 from __future__ import annotations
 
 import logging
+import re
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,15 @@ from .core.models import ProviderUsage, UsageWindow
 from .providers import PROVIDER_BY_ID
 from . import gtk_style
 from . import ui_common as ui
+from .forecast import (
+    SLOTS,
+    UsageTrends,
+    chart_svg,
+    clock_text,
+    forecast_text,
+    has_chart,
+    nearest_point,
+)
 from .icons import gauge_svg, segmented_gauge_svg
 from .codex_resets import SITE_URL
 from .presentation import (
@@ -44,6 +54,7 @@ SECTION_TITLES = (
 CARD_TONES = {"crit": "ql-critical", "warn": "ql-warning", "error": "ql-error"}
 REFRESH_FALLBACK_SECONDS = 90
 RING_PIXELS = 68
+CHART_HEIGHT = 56
 
 
 def _tone(pct: int, cfg: AppConfig) -> str:
@@ -73,6 +84,21 @@ def _label(text: str, *classes: str, wrap: bool = False):
     return _add_classes(label, *classes)
 
 
+def _show_svg(image: Gtk.Image, svg: str, width: int) -> None:
+    """Show an SVG *width* pixels wide, sharp on displays scaled up to 3x.
+
+    GTK draws the icon at the size its header states and then stretches it, so
+    the header asks for more than is shown.
+    """
+    match = re.search(r'width="(\d+)" height="(\d+)"', svg)
+    if match:
+        times = 3 * width / int(match[1])
+        size = f'width="{round(int(match[1]) * times)}" height="{round(int(match[2]) * times)}"'
+        svg = svg.replace(match[0], size, 1)
+    image.set_from_gicon(Gio.BytesIcon.new(GLib.Bytes.new(svg.encode("utf-8"))), Gtk.IconSize.DIALOG)
+    image.set_pixel_size(width)
+
+
 class DashboardWindow:
     """Singleton-ish overview window for provider usage."""
 
@@ -84,6 +110,7 @@ class DashboardWindow:
         open_urls: dict[str, str],
         on_open_settings: Optional[Callable[[], None]] = None,
         theme: str = "dark",
+        trends: Optional[UsageTrends] = None,
     ):
         self.on_refresh = on_refresh
         self.on_refresh_provider = on_refresh_provider
@@ -91,6 +118,8 @@ class DashboardWindow:
         self.open_urls = open_urls
         self.on_open_settings = on_open_settings
         self._theme = theme
+        self._trends = trends or UsageTrends()
+        self._chart_width = 480  # the last width a chart was given
 
         self._window: Optional[Gtk.Window] = None
         self._cards_box: Optional[Gtk.Box] = None
@@ -132,6 +161,11 @@ class DashboardWindow:
 
     def set_codex_resets(self, snapshot) -> None:
         self._codex_resets = snapshot
+        if self._window is not None and self._window.get_visible():
+            self._rebuild_cards()
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
         if self._window is not None and self._window.get_visible():
             self._rebuild_cards()
 
@@ -265,7 +299,7 @@ class DashboardWindow:
         if self._footer_label is not None:
             self._footer_label.set_text(
                 f"Auto-refresh every {format_interval(cfg.refresh_interval_seconds)}"
-                "  ·  Ring: one segment per provider — never a total or average"
+                "  ·  Ring: one segment per account — never a total or average"
             )
 
         if self._updated_at is None and not self._usages:
@@ -302,7 +336,8 @@ class DashboardWindow:
         if self._header_label is None:
             return
         reading = tray_reading(
-            self._usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical
+            self._usages, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical,
+            fresh_for=cfg.fresh_seconds,
         )
         loading = self._updated_at is None and not self._usages
         self._set_ring(reading)
@@ -323,7 +358,7 @@ class DashboardWindow:
         if self._next_reset:
             parts.append(format_next_reset(self._next_reset))
         if cfg.label_mode == "recommend":
-            rec_name, rec_win, rec_pct = ui.recommendation(self._usages)
+            rec_name, rec_win, rec_pct = ui.recommendation(self._usages, max_age_seconds=cfg.fresh_seconds)
             if rec_name:
                 parts.append(f"Most headroom (qualified Codex only): {rec_name} {rec_win} {rec_pct}%")
         self._subtitle_label.set_text("  ·  ".join(parts) if parts else "First reading usually takes a few seconds.")
@@ -335,7 +370,7 @@ class DashboardWindow:
         self._unconfirmed_label.set_visible(bool(unconfirmed))
 
     def _set_ring(self, reading) -> None:
-        """Same SVG as the tray: arc = usage, one segment per provider, dotted = unknown, dashed = stale."""
+        """Same SVG as the tray: arc = usage, one segment per account, dotted = unknown, dashed = stale."""
         try:
             if reading.segmented:
                 segments = [(segment.percent, segment.state) for segment in reading.segments]
@@ -344,8 +379,7 @@ class DashboardWindow:
                 svg = gauge_svg(reading.percent, reading.state, self._theme, style="plain")
         except ValueError:
             svg = gauge_svg(None, "unknown", self._theme, style="plain")
-        self._ring.set_from_gicon(Gio.BytesIcon.new(GLib.Bytes.new(svg.encode("utf-8"))), Gtk.IconSize.DIALOG)
-        self._ring.set_pixel_size(RING_PIXELS)
+        _show_svg(self._ring, svg, RING_PIXELS)
 
     def _loading_state(self) -> Gtk.Widget:
         box = _add_classes(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), "ql-card")
@@ -409,7 +443,7 @@ class DashboardWindow:
 
     def _card_for(self, usage: ProviderUsage, cfg: AppConfig) -> Gtk.Widget:
         level = ui.status_level(usage, warn_at=cfg.threshold_warning, crit_at=cfg.threshold_critical)
-        badge_kind, badge_text = reading_badge(usage)
+        badge_kind, badge_text = reading_badge(usage, fresh_for=cfg.fresh_seconds)
         confirmed = badge_kind == "ok"
         card = _add_classes(
             Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10), "ql-card", CARD_TONES.get(level, "")
@@ -417,7 +451,7 @@ class DashboardWindow:
 
         # Title row: name, status pill, plan; worst window on the right.
         title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title_row.pack_start(_label(ui.display_name(usage.provider), "ql-card-title"), False, False, 0)
+        title_row.pack_start(_label(ui.usage_name(usage), "ql-card-title"), False, False, 0)
         pill = _add_classes(Gtk.Label(label=badge_text), "ql-pill", f"ql-pill-{badge_kind}")
         pill.set_valign(Gtk.Align.CENTER)
         title_row.pack_start(pill, False, False, 0)
@@ -444,13 +478,13 @@ class DashboardWindow:
                 )
 
         if ui.has_usage_data(usage):
-            for name, window in (
-                ("Session", usage.primary),
-                ("Weekly", usage.secondary),
-                ("Extra", usage.tertiary),
-            ):
+            for (slot, field), name in zip(SLOTS, ("Session", "Weekly", "Extra")):
+                window = getattr(usage, field)
                 if window:
-                    card.pack_start(self._meter_row(name, window, cfg, confirmed), False, False, 0)
+                    row = self._meter_row(name, window, cfg, confirmed)
+                    if confirmed:
+                        self._add_trend(row, usage, slot, name)
+                    card.pack_start(row, False, False, 0)
         elif not cost_text and not usage.error:
             card.pack_start(
                 _label("No valid reading — usage and headroom can't be inferred.", "ql-caption", wrap=True),
@@ -469,14 +503,14 @@ class DashboardWindow:
 
         # Source, age and uncertainty stay visible for every reading.
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        details = " · ".join(reading_details(usage))
+        details = " · ".join(reading_details(usage, fresh_for=cfg.fresh_seconds))
         meta = _label(details, "ql-meta", wrap=True)
         meta.set_tooltip_text(details)
         footer.pack_start(meta, True, True, 0)
 
         refresh = _add_classes(Gtk.Button(label="Refresh"), "ql-link")
         refresh.set_valign(Gtk.Align.CENTER)
-        refresh.connect("clicked", lambda *_, p=usage.provider: self.on_refresh_provider(p))
+        refresh.connect("clicked", lambda *_, p=usage.key: self.on_refresh_provider(p))
         url = self.open_urls.get(usage.provider) or (
             PROVIDER_BY_ID[usage.provider].open_url if usage.provider in PROVIDER_BY_ID else None
         )
@@ -512,3 +546,57 @@ class DashboardWindow:
             caption.set_ellipsize(Pango.EllipsizeMode.END)
             row.pack_start(caption, False, False, 0)
         return row
+
+    def _add_trend(self, row: Gtk.Box, usage: ProviderUsage, slot: str, name: str) -> None:
+        """The pace in words and, once there is a shape to see, the window as a chart."""
+        now = datetime.now(timezone.utc)
+        points = self._trends.points(usage.key, slot, now)
+        forecast = self._trends.forecast(usage.key, slot, now)
+        text = forecast_text(forecast, now)
+        if text:
+            tone = "ql-pace" if forecast.runs_out_at else ""
+            row.pack_start(_label(text, "ql-caption", tone, wrap=True), False, False, 0)
+        if not has_chart(points):
+            return
+
+        colors = gtk_style.palette(self._theme)
+        image = Gtk.Image()
+
+        def draw(width: int) -> None:
+            svg = chart_svg(points, forecast, colors, width, CHART_HEIGHT)
+            _show_svg(image, svg, width)
+
+        # The chart fills the card but never asks for a width of its own, or
+        # the window could not be made narrower again.
+        frame = Gtk.ScrolledWindow()
+        frame.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.EXTERNAL)
+        frame.set_size_request(-1, CHART_HEIGHT)
+        frame.add(image)
+        drawn = [self._chart_width]
+        draw(drawn[0])
+
+        def on_allocate(_widget, area) -> None:
+            if area.width > 40 and area.width != drawn[0]:
+                self._chart_width = drawn[0] = area.width
+                GLib.idle_add(draw, area.width)
+
+        def on_tooltip(widget, x, _y, _keyboard, tooltip) -> bool:
+            inner = widget.get_allocated_width() - 12
+            point = nearest_point(points, (x - 6) / inner if inner > 0 else 1.0)
+            tooltip.set_text(f"{clock_text(point.at, now)} — {point.percent}% used")
+            return True
+
+        frame.connect("size-allocate", on_allocate)
+        frame.set_has_tooltip(True)
+        frame.connect("query-tooltip", on_tooltip)
+        last = points[-1]
+        start, end = clock_text(last.start, now), clock_text(last.resets_at, now)
+        frame.get_accessible().set_name(
+            f"{name} usage since {start}: {points[0].percent}% to {last.percent}%. {text}".strip()
+        )
+        row.pack_start(frame, False, False, 0)
+
+        axis = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        axis.pack_start(_label(start, "ql-axis"), False, False, 0)
+        axis.pack_end(_label(f"resets {end}", "ql-axis"), False, False, 0)
+        row.pack_start(axis, False, False, 0)

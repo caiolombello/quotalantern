@@ -58,10 +58,10 @@ def launch_background(verbose: bool = False) -> int:
 
 
 def main() -> int:
-    from .__main__ import argument_parser, main as application_main
+    from .__main__ import main as application_main, parse_arguments
 
-    args = argument_parser().parse_args()
-    if args.check or args.json or args.orla_export:
+    args = parse_arguments()
+    if args.uninstall or args.check or args.json or args.orla_export:
         application_main()
         return 0
     if not args.foreground:

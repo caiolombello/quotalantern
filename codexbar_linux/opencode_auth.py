@@ -127,13 +127,13 @@ def _private(info, directory=False):
 
 
 @contextmanager
-def _storage(create=False):
+def _storage(create=False, location=None):
     with _LOCK:
         descriptor = None
         try:
             # Open every component without following symlinks, then pin the
             # dedicated directory descriptor for all reads and atomic writes.
-            directory = SESSION_DIR.absolute()
+            directory = (location or SESSION_DIR).absolute()
             descriptor = os.open(directory.anchor, os.O_RDONLY | os.O_DIRECTORY)
             for index, component in enumerate(directory.parts[1:]):
                 final = index == len(directory.parts) - 2
@@ -216,7 +216,8 @@ def _payload(session, pending=False):
                 expires_at=session.expires_at, org_id=session.org_id, refresh_pending=pending)
 
 
-def finish_login(attempt: DeviceLogin, cancel: threading.Event | None = None) -> None:
+def finish_login(attempt: DeviceLogin, cancel: threading.Event | None = None,
+                 location: Path | None = None) -> None:
     interval = _seconds(attempt.interval, 300)
     device_code = _text(attempt.device_code)
     _seconds(attempt.expires_at, 1e12)
@@ -245,7 +246,7 @@ def finish_login(attempt: DeviceLogin, cancel: threading.Event | None = None) ->
         session = _session(payload, response=True)
         if cancel is not None and cancel.is_set():
             raise OAuthError("OpenCode connection cancelled.")
-        with _storage(create=True) as directory:
+        with _storage(create=True, location=location) as directory:
             if cancel is not None and cancel.is_set():
                 raise OAuthError("OpenCode connection cancelled.")
             # Cancellation is honored until this atomic save starts. A normal
@@ -255,8 +256,8 @@ def finish_login(attempt: DeviceLogin, cancel: threading.Event | None = None) ->
     raise OAuthError("OpenCode connection expired. Start a new connection.")
 
 
-def get_session() -> OAuthSession:
-    with _storage() as directory:
+def get_session(location: Path | None = None) -> OAuthSession:
+    with _storage(location=location) as directory:
         payload = _read(directory)
         if payload is None:
             raise OAuthError("Connect your OpenCode account in Settings.")
@@ -287,10 +288,10 @@ def get_session() -> OAuthSession:
         return refreshed
 
 
-def login_status() -> str:
+def login_status(location: Path | None = None) -> str:
     """Offline status only; never consumes a refresh token."""
     try:
-        with _storage() as directory:
+        with _storage(location=location) as directory:
             payload = _read(directory)
             if payload is None:
                 return "disconnected"
@@ -302,9 +303,9 @@ def login_status() -> str:
         return "reconnect_required"
 
 
-def disconnect() -> None:
+def disconnect(location: Path | None = None) -> None:
     """Remove only this application's session; no remote revoke or CLI writes."""
-    with _storage() as directory:
+    with _storage(location=location) as directory:
         if directory is None:
             return
         if _read(directory) is not None:

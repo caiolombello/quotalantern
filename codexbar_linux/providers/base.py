@@ -9,7 +9,9 @@ from ..core.models import ProviderUsage
 
 ProviderCategory = Literal["subscription", "api_cost", "other"]
 
-Fetcher = Callable[[], list[ProviderUsage]]
+# Called without arguments for the main account and with an ``Account`` for an
+# extra one, which then reads only that account's own credentials.
+Fetcher = Callable[..., list[ProviderUsage]]
 
 
 @dataclass(frozen=True)
