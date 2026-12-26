@@ -164,7 +164,7 @@ def fetch_all(
         return []
 
     readings: dict[tuple[str, Optional[Account]], ProviderUsage] = {}
-    executor = ThreadPoolExecutor(max_workers=min(len(targets), 8))
+    executor = ThreadPoolExecutor(max_workers=len(targets))
     try:
         futures = {executor.submit(_fetch_single, name, force, account): (name, account) for name, account in targets}
         done, not_done = wait(futures, timeout=total_timeout)

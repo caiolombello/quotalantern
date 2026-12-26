@@ -56,7 +56,8 @@ def _is_idle(oauth: dict[str, Any], now_ms: float) -> bool:
             return None
         return value <= now_ms
 
-    return in_past("expiresAt") is True and in_past("refreshTokenExpiresAt") is False
+    renewable = bool(oauth.get("refreshToken")) and in_past("refreshTokenExpiresAt") is not True
+    return in_past("expiresAt") is True and renewable
 
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:

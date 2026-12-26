@@ -1,4 +1,5 @@
 """Several accounts per provider: isolation, keys, storage and expiry wording. No network."""
+import base64
 import io
 import json
 import os
@@ -238,7 +239,7 @@ class ExpiryTests(Sandbox):
     def claude_error(self, expires, refresh):
         def stamp(delta):
             return (datetime.now(timezone.utc) + delta).timestamp() * 1000
-        oauth = {"accessToken": "synthetic", "expiresAt": stamp(expires)}
+        oauth = {"accessToken": "synthetic", "refreshToken": "synthetic", "expiresAt": stamp(expires)}
         if refresh is not None:
             oauth["refreshTokenExpiresAt"] = stamp(refresh)
         self.write(self.home / "claude/.credentials.json", {"claudeAiOauth": oauth})
@@ -249,9 +250,22 @@ class ExpiryTests(Sandbox):
 
     def test_idle_claude_session_is_not_an_expired_sign_in(self):
         hour = timedelta(hours=1)
-        self.assertFalse(is_expired_sign_in(self.claude_error(-hour, hour)))
-        for expires, refresh in ((-hour, -hour), (hour, hour), (-hour, None)):
+        for refresh in (hour, None):
+            self.assertFalse(is_expired_sign_in(self.claude_error(-hour, refresh)))
+        for expires, refresh in ((-hour, -hour), (hour, hour)):
             self.assertTrue(is_expired_sign_in(self.claude_error(expires, refresh)))
+
+    def test_idle_codex_session_is_not_an_expired_sign_in(self):
+        def error(expires, **extra):
+            claims = json.dumps({"exp": (datetime.now(timezone.utc) + timedelta(hours=expires)).timestamp()})
+            token = f"head.{base64.urlsafe_b64encode(claims.encode()).decode().rstrip('=')}.sign"
+            self.write(self.home / "codex/auth.json", {"tokens": {"access_token": token, **extra}})
+            failure = urllib.error.HTTPError("https://example.invalid", 401, "Unauthorized", {}, io.BytesIO(b""))
+            with mock.patch.object(codex.urllib.request, "urlopen", side_effect=failure):
+                return codex.fetch_codex_usage(Account("codex", "w", "W", path=str(self.home / "codex")))[0].error
+        self.assertFalse(is_expired_sign_in(error(-1, refresh_token="synthetic")))
+        self.assertTrue(is_expired_sign_in(error(-1)))
+        self.assertTrue(is_expired_sign_in(error(1, refresh_token="synthetic")))
 
     def test_idle_grok_session_is_not_an_expired_sign_in(self):
         def error(**extra):
@@ -262,7 +276,7 @@ class ExpiryTests(Sandbox):
         self.assertFalse(is_expired_sign_in(error(refresh_token="synthetic")))
 
     def test_only_a_lost_sign_in_counts(self):
-        for text in ("Codex session expired. Open Codex, or run `codex login`",
+        for text in ("Codex session expired. Sign in again: codex login",
                      "Zen auth cookie expired or invalid (showing stale data)",
                      "OpenCode Go session expired or revoked. Reconnect in Settings → Credentials",
                      "OpenCode needs to reconnect after an incomplete refresh.",
@@ -276,8 +290,9 @@ class ExpiryTests(Sandbox):
     def test_sign_in_problems_read_as_soft_and_keep_refreshing(self):
         for text in ("Claude session is idle. Use Claude Code once to renew it",
                      "Claude session expired. Sign in again: claude auth login",
+                     "Codex session is idle. Open Codex once to renew it",
                      "Grok session is idle. Use Grok once to renew it",
-                     "Codex session expired. Open Codex, or run `codex login`",
+                     "Codex session expired. Sign in again: codex login",
                      "GLM API key missing for this account. Add it in Settings → Accounts",
                      "Cursor session missing for this account. Add its cookie in Settings → Accounts"):
             self.assertTrue(ui_common.is_soft_status(text), text)

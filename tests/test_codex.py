@@ -33,7 +33,7 @@ class CodexProviderSecurityTests(unittest.TestCase):
             mock.patch.object(codex.urllib.request, "urlopen", side_effect=error),
         ):
             result = codex.fetch_codex_usage()
-        self.assertEqual(result[0].error, "Codex session expired. Open Codex, or run `codex login`")
+        self.assertEqual(result[0].error, "Codex session expired. Sign in again: codex login")
         self.assertNotIn("private-account-marker", result[0].error)
         self.assertTrue(error.closed)
 

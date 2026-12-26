@@ -4,9 +4,11 @@ Bypasses the official codexbar CLI because codexbar v0.24 on Linux only
 supports the CLI PTY source, which broke with Codex CLI 0.128.0+.
 """
 
+import base64
 import json
 import math
 import os
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -17,17 +19,35 @@ from ..core.models import ProviderUsage, UsageWindow
 from ..core.resilience import RetryConfig, retry
 
 
-def _load_auth_token(account: Optional[Account] = None) -> Optional[str]:
-    """Read the access token from auth.json in the account's Codex folder."""
+def _load_auth(account: Optional[Account] = None) -> dict:
+    """Read auth.json in the account's Codex folder; empty when unusable."""
     auth_path = login_folder("codex", account) / "auth.json"
     try:
         if os.stat(auth_path).st_mode & 0o077:
-            return None
+            return {}
         with open(auth_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return None
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
+
+def _is_idle(auth: dict, now: float) -> bool:
+    """The access token ran out, but Codex can still renew it by itself."""
+    tokens = auth.get("tokens")
+    if not isinstance(tokens, dict) or not tokens.get("refresh_token"):
+        return False
+    try:
+        body = str(tokens["access_token"]).split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        return float(claims["exp"]) <= now
+    except (KeyError, IndexError, TypeError, ValueError):
+        return False
+
+
+def _load_auth_token(account: Optional[Account] = None) -> Optional[str]:
+    """Access token of the account, or its API key."""
+    data = _load_auth(account)
     tokens = data.get("tokens")
     if isinstance(tokens, dict):
         token = tokens.get("access_token", "")
@@ -122,7 +142,9 @@ def fetch_codex_usage(account: Optional[Account] = None) -> list[ProviderUsage]:
                 ProviderUsage(
                     provider="codex",
                     source="oauth",
-                    error="Codex session expired. Open Codex, or run `codex login`",
+                    error="Codex session is idle. Open Codex once to renew it"
+                    if _is_idle(_load_auth(account), time.time())
+                    else "Codex session expired. Sign in again: codex login",
                 )
             ]
         return [
