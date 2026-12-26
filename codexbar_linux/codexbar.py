@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -45,31 +46,39 @@ def _enabled_names(enabled: Optional[Iterable[str]] = None) -> list[str]:
     return [name for name in enabled if name in known]
 
 
-def _fetch_single(name: str) -> ProviderUsage:
-    """Fetch one provider with circuit breaker and caching."""
+def _fetch_single(name: str, force: bool = False) -> ProviderUsage:
+    """Fetch one provider with circuit breaker and caching.
+
+    *force* is for refreshes the user asked for: they always reach the
+    provider, even while automatic refreshes are paused.
+    """
     circuit = _ensure_circuit(name)
-    fetcher = PROVIDERS[name]
-    start = datetime.now().timestamp()
+    start = time.monotonic()
+
+    if not force:
+        try:
+            circuit.before_call()
+        except CircuitBreakerOpen as exc:
+            logger.warning("%s", exc)
+            reason = exc.last_error or "repeated failures"
+            return _stale_or_error(name, f"Circuit open, automatic refresh paused: {reason}")
 
     try:
-        results = circuit.call(fetcher)
-    except CircuitBreakerOpen as exc:
-        logger.warning("%s", exc)
-        return _stale_or_error(name, f"Circuit open: {exc}")
-    except RuntimeError as exc:
-        elapsed = datetime.now().timestamp() - start
-        logger.error("%s provider runtime error after %.1fs: %s", name, elapsed, exc)
-        circuit.record_failure()
-        return _stale_or_error(name, str(exc))
+        results = PROVIDERS[name]()
     except Exception as exc:
-        elapsed = datetime.now().timestamp() - start
-        logger.exception("%s provider unexpected error after %.1fs", name, elapsed)
-        circuit.record_failure()
-        return _stale_or_error(name, str(exc))
+        elapsed = time.monotonic() - start
+        if isinstance(exc, RuntimeError):
+            logger.error("%s provider runtime error after %.1fs: %s", name, elapsed, exc)
+        else:
+            logger.exception("%s provider unexpected error after %.1fs", name, elapsed)
+        message = str(exc) or type(exc).__name__
+        circuit.record_failure(message)
+        return _stale_or_error(name, message)
 
     if not results:
-        circuit.record_failure()
-        return _stale_or_error(name, "Empty response from provider")
+        message = "Empty response from provider"
+        circuit.record_failure(message)
+        return _stale_or_error(name, message)
 
     usage = results[0]
     if usage.error:
@@ -78,11 +87,10 @@ def _fetch_single(name: str) -> ProviderUsage:
         if _is_auth_or_config_error(usage.error):
             circuit.record_success()
             return usage
-        circuit.record_failure()
+        circuit.record_failure(usage.error)
         return _stale_or_error(name, usage.error)
 
-    elapsed = datetime.now().timestamp() - start
-    logger.debug("%s provider fetched successfully in %.1fs", name, elapsed)
+    logger.debug("%s provider fetched successfully in %.1fs", name, time.monotonic() - start)
     circuit.record_success()
     _CACHE[name] = CachedUsage(usage=usage, fetched_at=datetime.now(timezone.utc))
     return usage
@@ -92,6 +100,7 @@ def _is_auth_or_config_error(message: str) -> bool:
     lower = message.lower()
     needles = (
         "not authenticated",
+        "no access token",
         "missing",
         "expired",
         "unauthorized",
@@ -129,6 +138,7 @@ def _stale_or_error(name: str, error_msg: str) -> ProviderUsage:
 def fetch_all(
     total_timeout: float = 45.0,
     enabled: Optional[Iterable[str]] = None,
+    force: bool = False,
 ) -> list[ProviderUsage]:
     """Fetch usage for enabled providers with concurrency and resilience."""
     names = _enabled_names(enabled)
@@ -145,7 +155,7 @@ def fetch_all(
     worker_count = min(len(names), 5)
     executor = ThreadPoolExecutor(max_workers=worker_count)
     try:
-        futures = {executor.submit(_fetch_single, name): name for name in names}
+        futures = {executor.submit(_fetch_single, name, force): name for name in names}
         done, not_done = wait(futures, timeout=total_timeout)
 
         for future in not_done:
@@ -169,11 +179,11 @@ def fetch_all(
     return [by_name[name] for name in names if name in by_name]
 
 
-def fetch_provider(name: str) -> ProviderUsage:
+def fetch_provider(name: str, force: bool = False) -> ProviderUsage:
     """Fetch a single provider with the same circuit breaker/cache path as fetch_all."""
     if name not in PROVIDERS:
         return ProviderUsage(provider=name, source="", error=f"Unknown provider: {name}")
-    return _fetch_single(name)
+    return _fetch_single(name, force)
 
 
 def provider_status(name: str) -> dict:

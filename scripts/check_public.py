@@ -2,7 +2,7 @@
 from pathlib import Path
 from html.parser import HTMLParser
 from xml.etree import ElementTree
-import ast,hashlib,json,re
+import ast,json,re,sys
 
 root=Path(__file__).resolve().parent.parent
 class References(HTMLParser):
@@ -22,7 +22,10 @@ assert 'MIT License' in (root/'LICENSE').read_text()
 assert 'Peter Steinberger' in (root/'NOTICE').read_text()
 assert 'Peter Steinberger' in (root/'LICENSES/CodexBar-MIT.txt').read_text()
 build=json.loads((root/'BUILD.json').read_text())
-assert all(hashlib.sha256((root/p).read_bytes()).hexdigest()==h for p,h in build['file_sha256'].items())
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(root/'scripts'))
+from update_build import expected
+assert build==expected(),'BUILD.json is out of date; run: python3 scripts/update_build.py'
 suspect=[]
 patterns=[r'sk-(?:proj-)?[A-Za-z0-9_-]{30,}',r'gh[pousr]_[A-Za-z0-9]{30,}',r'(?:AKIA|ASIA)[0-9A-Z]{16}',r'AIza[0-9A-Za-z_-]{35}',r'GOCSPX-[0-9A-Za-z_-]{20,}',r'-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----',r'/home/'+'caio']
 for p in root.rglob('*'):

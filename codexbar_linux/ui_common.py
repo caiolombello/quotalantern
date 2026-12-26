@@ -64,6 +64,7 @@ def is_soft_status(error: Optional[str]) -> bool:
         return False
     needles = (
         "not authenticated",
+        "no access token",
         "not logged in",
         "not signed",
         "session missing",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import sys
 import threading
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Notify", "0.7")
 from gi.repository import GLib, Notify
 
+from .alerts import new_expired_sign_ins
 from .codex_resets import ResetFeed, new_announcements
 from .codexbar import fetch_all, fetch_provider
 from .config import AppConfig, ensure_config_file, load_config
@@ -57,6 +59,7 @@ class CodexBarLinuxApp:
             on_config_saved=self.apply_config,
         )
         self._usages: list[ProviderUsage] = []
+        self._updated_at: Optional[datetime] = None
         self._timer: threading.Timer | None = None
         self._running = False
         self._refresh_lock = threading.Lock()
@@ -108,19 +111,20 @@ class CodexBarLinuxApp:
             self._schedule_refresh()
 
     def refresh_async(self) -> None:
-        threading.Thread(target=self.refresh, daemon=True).start()
+        """Refresh requested by the user: reaches providers even while they are paused."""
+        threading.Thread(target=self.refresh, kwargs={"force": True}, daemon=True).start()
 
     def refresh_provider_async(self, provider: str) -> None:
         threading.Thread(target=self.refresh_provider, args=(provider,), daemon=True).start()
 
-    def refresh(self) -> None:
+    def refresh(self, force: bool = False) -> None:
         if not self._refresh_lock.acquire(blocking=False):
             logger.info("Refresh already in progress; skipping")
             return
 
         logger.info("Refreshing usage data...")
         try:
-            self._refresh_locked()
+            self._refresh_locked(force)
         finally:
             self._refresh_lock.release()
 
@@ -137,26 +141,18 @@ class CodexBarLinuxApp:
             self._notify(title, body, sound="message")
         GLib.idle_add(self.tray.set_codex_resets, snapshot)
 
-    def _refresh_locked(self) -> None:
-        self._check_codex_resets()
-        usages: list[ProviderUsage] = []
-        fetched = False
+    def _refresh_locked(self, force: bool = False) -> None:
         try:
-            usages = fetch_all(enabled=self.config.enabled_providers)
-            fetched = True
-        except Exception as exc:
-            logger.error("Failed to fetch usage: %s", exc)
-
-        self._usages = usages
-        data = snapshot(usages, None)
-        append_history(data)
-        if fetched:
-            self._publish_orla(usages)
-        next_reset = self._next_reset(usages)
-        updated_at = datetime.now(timezone.utc)
-        GLib.idle_add(self._update_ui, usages, next_reset, updated_at)
-        self._check_notifications(usages)
-        save_state(self._state)
+            self._check_codex_resets()
+        except Exception:
+            logger.exception("Codex reset announcements failed")
+        try:
+            usages = fetch_all(enabled=self.config.enabled_providers, force=force)
+        except Exception:
+            logger.exception("Failed to fetch usage; keeping the previous readings")
+            self._show()
+            return
+        self._accept(usages)
 
     def refresh_provider(self, provider: str) -> None:
         if provider not in self.config.enabled_providers:
@@ -168,18 +164,31 @@ class CodexBarLinuxApp:
 
         logger.info("Refreshing %s provider...", provider)
         try:
-            usage = fetch_provider(provider)
-            self._replace_usage(usage)
-            data = snapshot(self._usages, None)
-            append_history(data)
-            self._publish_orla(self._usages)
-            next_reset = self._next_reset(self._usages)
-            updated_at = datetime.now(timezone.utc)
-            GLib.idle_add(self._update_ui, self._usages, next_reset, updated_at)
-            self._check_notifications(self._usages)
-            save_state(self._state)
+            self._accept(self._with_usage(fetch_provider(provider, force=True)))
         finally:
             self._refresh_lock.release()
+
+    def _accept(self, usages: list[ProviderUsage]) -> None:
+        """Show new readings first; storage or notification problems never hide them."""
+        self._usages = usages
+        self._updated_at = datetime.now(timezone.utc)
+        self._show()
+        try:
+            append_history(snapshot(usages, None))
+        except OSError as exc:
+            logger.warning("History not saved: %s", exc)
+        self._publish_orla(usages)
+        try:
+            self._check_notifications(usages)
+        except Exception:
+            logger.exception("Notification check failed")
+        try:
+            save_state(self._state)
+        except OSError as exc:
+            logger.warning("State not saved: %s", exc)
+
+    def _show(self) -> None:
+        GLib.idle_add(self._update_ui, self._usages, self._next_reset(self._usages), self._updated_at)
 
     def _publish_orla(self, usages: list[ProviderUsage]) -> None:
         """Opt-in Orla export after a genuine refresh; failures never stop the tray."""
@@ -190,12 +199,11 @@ class CodexBarLinuxApp:
         except Exception:
             logger.exception("Orla export failed unexpectedly")
 
-    def _replace_usage(self, usage: ProviderUsage) -> None:
-        for index, current in enumerate(self._usages):
-            if current.provider == usage.provider:
-                self._usages[index] = usage
-                return
-        self._usages.append(usage)
+    def _with_usage(self, usage: ProviderUsage) -> list[ProviderUsage]:
+        """Current readings with one provider replaced; the shown list is never mutated."""
+        if any(current.provider == usage.provider for current in self._usages):
+            return [usage if current.provider == usage.provider else current for current in self._usages]
+        return [*self._usages, usage]
 
     def _update_ui(
         self,
@@ -215,13 +223,14 @@ class CodexBarLinuxApp:
                 self._maybe_notify_transition(label, prev, pct, reset)
             stored[key] = {"used_percent": pct, "reset_description": reset}
 
-        for usage in usages:
-            if usage.error and "cookie expired" in usage.error.lower():
-                self._notify(
-                    f"{display_name(usage.provider)} sign-in expired",
-                    usage.error,
-                    sound="dialog-warning",
-                )
+        alerted = self._state.get("expired_sign_ins")
+        due, self._state["expired_sign_ins"] = new_expired_sign_ins(usages, alerted)
+        for usage in due:
+            self._notify(
+                f"{display_name(usage.provider)} sign-in expired",
+                usage.error,
+                sound="dialog-warning",
+            )
 
     def _maybe_notify_transition(self, label: str, previous: int, current: int, reset: str) -> None:
         thresholds = [
@@ -294,18 +303,20 @@ class CodexBarLinuxApp:
     @staticmethod
     def _notify(title: str, body: str, sound: Optional[str] = None) -> None:
         try:
-            notification = Notify.Notification.new(f"QuotaLantern · {title}", body, APP_ICON)
-            notification.show()
-            if sound:
-                import subprocess
-
-                subprocess.Popen(
-                    ["canberra-gtk-play", "-i", sound, "-V", "-10.0"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-        except Exception:
-            logger.exception("Failed to show notification or play sound")
+            Notify.Notification.new(f"QuotaLantern · {title}", body, APP_ICON).show()
+        except Exception as exc:
+            logger.warning("Notification not shown: %s", exc)
+            return
+        if not sound:
+            return
+        try:
+            subprocess.Popen(
+                ["canberra-gtk-play", "-i", sound, "-V", "-10.0"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            logger.debug("Notification sound not played: %s", exc)
 
     def run(self) -> None:
         self._running = True

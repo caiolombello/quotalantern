@@ -455,7 +455,17 @@ def fetch_via_agy_cli(timeout_secs: float = 30.0) -> Optional[list[ProviderUsage
             timeout=timeout_secs,
             env=enriched_env(),
         )
-    except (subprocess.TimeoutExpired, OSError) as exc:
+    except subprocess.TimeoutExpired:
+        # Slow is not signed out: report it so the last good reading is kept.
+        logger.warning("Antigravity CLI did not answer within %.0fs", timeout_secs)
+        return [
+            ProviderUsage(
+                provider="gemini",
+                source="agy",
+                error=f"Antigravity CLI (agy) did not answer within {timeout_secs:.0f}s",
+            )
+        ]
+    except OSError as exc:
         logger.warning("Antigravity CLI execution error: %s", exc)
         return None
 
@@ -480,12 +490,16 @@ def fetch_via_agy_cli(timeout_secs: float = 30.0) -> Optional[list[ProviderUsage
 def fetch_gemini_usage() -> list[ProviderUsage]:
     # 1. Antigravity CLI (`agy`) is the modern primary source
     agy_results = fetch_via_agy_cli()
-    if agy_results:
+    if agy_results and not agy_results[0].error:
         return agy_results
 
     # 2. Legacy OAuth fallback if credentials file exists
     if CREDENTIALS_PATH.exists():
-        return _fetch_legacy_oauth_usage()
+        legacy = _fetch_legacy_oauth_usage()
+        if not (agy_results and legacy and legacy[0].error):
+            return legacy
+    if agy_results:
+        return agy_results
 
     agy_bin = resolve_agy()
     if agy_bin:

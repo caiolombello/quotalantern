@@ -1,0 +1,123 @@
+"""Refresh cycle behavior with GTK, tray, storage and providers replaced."""
+import importlib
+import sys
+import types
+import unittest
+from datetime import datetime, timezone
+from unittest import mock
+
+from codexbar_linux.alerts import new_expired_sign_ins
+from codexbar_linux.config import AppConfig
+from codexbar_linux.core.models import ProviderUsage, UsageWindow
+
+EXPIRED = "Zen auth cookie expired or invalid"
+
+
+def usage(provider="codex", pct=10, error=None):
+    window = None if error else UsageWindow(used_percent=pct)
+    return ProviderUsage(provider=provider, source="test", primary=window, error=error,
+                         updated_at=datetime.now(timezone.utc))
+
+
+class RefreshTests(unittest.TestCase):
+    def setUp(self):
+        gi, repo = types.ModuleType("gi"), types.ModuleType("gi.repository")
+        gi.require_version = mock.Mock()
+        gi.repository = repo
+        repo.Notify = mock.Mock()
+        repo.GLib = mock.Mock()
+        repo.GLib.idle_add.side_effect = lambda func, *args: func(*args)
+        tray = types.ModuleType("codexbar_linux.tray")
+        tray.TrayApp = mock.Mock()
+        previous = sys.modules.pop("codexbar_linux.app", None)
+        stubs = {"gi": gi, "gi.repository": repo, "codexbar_linux.tray": tray}
+        with mock.patch.dict(sys.modules, stubs):
+            self.module = importlib.import_module("codexbar_linux.app")
+        sys.modules.pop("codexbar_linux.app", None)
+        if previous:
+            sys.modules["codexbar_linux.app"] = previous
+        self.notify = repo.Notify
+        app = self.app = object.__new__(self.module.CodexBarLinuxApp)
+        app.config = AppConfig(enabled_providers=["codex", "zen"])
+        app._state, app._usages, app._updated_at = {"windows": {}}, [], None
+        app._refresh_lock = self.module.threading.Lock()
+        app._reset_feed, app.tray = mock.Mock(), mock.Mock()
+        self.fetch_all = self.patch("fetch_all", return_value=[usage()])
+        self.fetch_provider = self.patch("fetch_provider")
+        self.append_history = self.patch("append_history")
+        self.save_state = self.patch("save_state")
+        self.patch("logger")
+        self.patch("orla_export").ExportError = RuntimeError
+        self.popen = mock.patch.object(self.module.subprocess, "Popen").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def patch(self, name, **kwargs):
+        return mock.patch.object(self.module, name, **kwargs).start()
+
+    def shown(self):
+        return self.app.tray.update.call_args.args
+
+    def test_full_disk_still_updates_the_menu_and_notifies(self):
+        self.append_history.side_effect = OSError("No space left on device")
+        self.save_state.side_effect = OSError("No space left on device")
+        self.app._state["windows"] = {"codex:session": {"used_percent": 10}}
+        self.fetch_all.return_value = [usage(pct=90)]
+        self.app.refresh()
+        self.assertEqual(self.shown()[0][0].primary.used_percent, 90)
+        self.assertTrue(self.notify.Notification.new.called)
+
+    def test_failed_fetch_keeps_previous_readings_and_their_time(self):
+        self.app.refresh()
+        first = self.shown()
+        self.fetch_all.side_effect = RuntimeError("cannot start new thread")
+        self.app.refresh()
+        self.assertEqual(self.app.tray.update.call_count, 2)
+        self.assertEqual(self.shown(), first)
+        self.assertEqual(self.append_history.call_count, 1)
+
+    def test_only_requested_refreshes_are_forced(self):
+        self.app.refresh()
+        self.assertFalse(self.fetch_all.call_args.kwargs["force"])
+        with mock.patch.object(self.module.threading, "Thread") as thread:
+            self.app.refresh_async()
+        self.assertEqual(thread.call_args.kwargs["kwargs"], {"force": True})
+        self.fetch_provider.return_value = usage()
+        self.app.refresh_provider("codex")
+        self.assertTrue(self.fetch_provider.call_args.kwargs["force"])
+
+    def test_provider_refresh_replaces_only_its_row(self):
+        self.app._usages = shown = [usage("codex", 10), usage("zen", 20)]
+        self.fetch_provider.return_value = usage("codex", 55)
+        self.app.refresh_provider("codex")
+        self.assertEqual([u.primary.used_percent for u in self.shown()[0]], [55, 20])
+        self.assertEqual(shown[0].primary.used_percent, 10)
+
+    def test_expired_sign_in_is_announced_once(self):
+        self.fetch_all.return_value = [usage("zen", error=EXPIRED)]
+        for _ in range(3):
+            self.app.refresh()
+        self.assertEqual(self.notify.Notification.new.call_count, 1)
+
+    def test_missing_sound_player_or_notification_server_is_not_fatal(self):
+        self.popen.side_effect = FileNotFoundError("canberra-gtk-play")
+        self.app._notify("t", "b", sound="message")
+        self.notify.Notification.new.return_value.show.side_effect = RuntimeError("timeout")
+        self.popen.reset_mock()
+        self.app._notify("t", "b", sound="message")
+        self.popen.assert_not_called()
+
+
+class ExpiredSignInTests(unittest.TestCase):
+    def test_network_errors_do_not_rearm_but_a_good_reading_does(self):
+        due, state = new_expired_sign_ins([usage("zen", error=EXPIRED)], None)
+        self.assertEqual((len(due), state), (1, ["zen"]))
+        _, state = new_expired_sign_ins([usage("zen", error="network error")], state)
+        self.assertEqual(state, ["zen"])
+        _, state = new_expired_sign_ins([usage("zen")], state)
+        self.assertEqual(state, [])
+        due, _ = new_expired_sign_ins([usage("zen", error=EXPIRED)], state)
+        self.assertEqual(len(due), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

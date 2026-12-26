@@ -84,6 +84,20 @@ class GeminiProviderTests(unittest.TestCase):
             self.assertEqual(len(results), 1)
             self.assertIn("missing", results[0].error.lower())
 
+    def test_agy_timeout_is_reported_as_slow_not_as_signed_out(self):
+        expired = [gemini.ProviderUsage(provider="gemini", source="oauth", error="Gemini OAuth expired and refresh failed")]
+        for has_legacy in (False, True):
+            path = mock.MagicMock()
+            path.exists.return_value = has_legacy
+            with (
+                self.subTest(has_legacy=has_legacy),
+                mock.patch.object(gemini, "resolve_agy", return_value="/usr/bin/agy"),
+                mock.patch.object(gemini.subprocess, "run", side_effect=gemini.subprocess.TimeoutExpired("agy", 30)),
+                mock.patch.object(gemini, "CREDENTIALS_PATH", path),
+                mock.patch.object(gemini, "_fetch_legacy_oauth_usage", return_value=expired),
+            ):
+                self.assertIn("did not answer within 30s", gemini.fetch_gemini_usage()[0].error)
+
 
 if __name__ == "__main__":
     unittest.main()

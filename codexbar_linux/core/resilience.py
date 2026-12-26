@@ -59,6 +59,7 @@ class CircuitBreaker:
 
     After *threshold* consecutive failures, the breaker opens and rejects
     calls for *timeout* seconds. A single success closes the circuit again.
+    Callers ask ``before_call`` first and then record exactly one outcome.
     """
 
     def __init__(self, name: str, threshold: int = 3, timeout: float = 600.0):
@@ -68,42 +69,28 @@ class CircuitBreaker:
         self._failures = 0
         self._last_failure = 0.0
         self._open = False
+        self.last_error = ""
 
-    def call(self, func: Callable[..., T], *args, **kwargs) -> T:
-        """Execute *func* if the circuit is closed, otherwise raise immediately."""
+    def before_call(self) -> None:
+        """Raise CircuitBreakerOpen while the pause lasts; otherwise let one call through."""
         if self._open:
             elapsed = time.monotonic() - self._last_failure
             if elapsed < self.timeout:
-                raise CircuitBreakerOpen(self.name, self.timeout - elapsed)
-            # Half-open: allow one probe through
-            self._open = False
-            self._failures = 0
-
-        try:
-            result = func(*args, **kwargs)
-        except Exception:
-            self._failures += 1
-            self._last_failure = time.monotonic()
-            if self._failures >= self.threshold:
-                self._open = True
-            raise
-        else:
-            # Success resets the counter
-            if self._failures > 0:
-                self._failures = 0
-            return result
+                raise CircuitBreakerOpen(self.name, self.timeout - elapsed, self.last_error)
+            # Half-open: allow a probe through
+            self.record_success()
 
     def record_success(self) -> None:
-        """Manually record a success (used when the call is outside *call*)."""
-        if self._failures > 0:
-            self._failures = 0
-        if self._open:
-            self._open = False
+        """Close the circuit and forget earlier failures."""
+        self._failures = 0
+        self._open = False
+        self.last_error = ""
 
-    def record_failure(self) -> None:
-        """Manually record a failure (used when the call is outside *call*)."""
+    def record_failure(self, error: str = "") -> None:
+        """Count one failed call; opens the circuit at the threshold."""
         self._failures += 1
         self._last_failure = time.monotonic()
+        self.last_error = error
         if self._failures >= self.threshold:
             self._open = True
 
@@ -126,7 +113,8 @@ class CircuitBreaker:
 class CircuitBreakerOpen(Exception):
     """Raised when a call is attempted while the circuit breaker is open."""
 
-    def __init__(self, name: str, retry_after: float):
+    def __init__(self, name: str, retry_after: float, last_error: str = ""):
         self.name = name
         self.retry_after = retry_after
+        self.last_error = last_error
         super().__init__(f"Circuit breaker '{name}' is open. Retry after {retry_after:.0f}s")
