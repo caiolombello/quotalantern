@@ -61,7 +61,7 @@ def _fetch_single(name: str, force: bool = False) -> ProviderUsage:
         except CircuitBreakerOpen as exc:
             logger.warning("%s", exc)
             reason = exc.last_error or "repeated failures"
-            return _stale_or_error(name, f"Circuit open, automatic refresh paused: {reason}")
+            return _stale_or_error(name, f"Automatic refresh paused after repeated failures: {reason}")
 
     try:
         results = PROVIDERS[name]()

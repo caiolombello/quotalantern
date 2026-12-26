@@ -266,14 +266,15 @@ class CodexBarLinuxApp:
     ) -> list[tuple[str, str, int, str]]:
         windows: list[tuple[str, str, int, str]] = []
         for usage in usages:
-            for name, window in (
-                ("Session", usage.primary),
-                ("Weekly", usage.secondary),
-                ("Tertiary", usage.tertiary),
+            # Keys are stored in state.json; only the shown name may change.
+            for slot, name, window in (
+                ("session", "Session", usage.primary),
+                ("weekly", "Weekly", usage.secondary),
+                ("tertiary", "Extra", usage.tertiary),
             ):
                 if not window:
                     continue
-                key = f"{usage.provider}:{name.lower()}"
+                key = f"{usage.provider}:{slot}"
                 label = f"{display_name(usage.provider)} {name}"
                 windows.append((key, label, window.used_percent, window.reset_description))
         return windows
@@ -289,7 +290,7 @@ class CodexBarLinuxApp:
             for name, window in (
                 ("Session", usage.primary),
                 ("Weekly", usage.secondary),
-                ("Tertiary", usage.tertiary),
+                ("Extra", usage.tertiary),
             ):
                 if window and window.resets_at and window.used_percent < 100:
                     label = f"{usage.provider} {name}"

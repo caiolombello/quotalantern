@@ -21,6 +21,8 @@ def reading_details(usage, now=None, fresh_for=ui.FRESH_SECONDS):
         timing = "recent" if delta.total_seconds() <= fresh_for else f"older than {fresh_for // 60} min"
     if ui.is_stale(usage.error):
         state = "Cached / stale — not confirmed now"
+    elif ui.is_soft_status(usage.error) and not ui.has_usage_data(usage):
+        state = "Not connected — no reading yet"
     elif usage.error:
         state = "Attention — collection reported a problem"
     elif ui.monetary_label(usage) and not ui.has_usage_data(usage):
@@ -91,7 +93,7 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SE
         stamp = usage.updated_at
         dated = isinstance(stamp, datetime) and stamp.tzinfo is not None and stamp.utcoffset() is not None
         age = (now - stamp).total_seconds() if dated else None
-        windows = [(label, w) for label, w in (("Primary", usage.primary), ("Secondary", usage.secondary), ("Tertiary", usage.tertiary)) if w]
+        windows = [(label, w) for label, w in (("Session", usage.primary), ("Weekly", usage.secondary), ("Extra", usage.tertiary)) if w]
         valid = bool(windows) and all(type(w.used_percent) is int and 0 <= w.used_percent <= 100 for _, w in windows)
         stale = ui.is_stale(usage.error) or (valid and age is not None and age > fresh_for)
         has_stale |= stale
@@ -105,9 +107,9 @@ def tray_reading(usages, now=None, warn_at=70, crit_at=90, fresh_for=ui.FRESH_SE
             continue
         own = []
         for label, window in windows:
-            duration = window.window_minutes
-            if type(duration) is int and duration > 0:
-                label += f" ({duration // 60}h)" if duration % 60 == 0 else f" ({duration}m)"
+            span = window_span(window.window_minutes)
+            if span:
+                label += f" ({span})"
             own.append((window.used_percent, usage, label))
         candidates.extend(own)
         pct, _, window = max(own, key=lambda item: item[0])

@@ -61,7 +61,7 @@ def is_soft_status(error: Optional[str]) -> bool:
     if not error:
         return False
     lower = error.lower()
-    if any(x in lower for x in ("timeout", "network", "http 5", "parse error", "circuit open")):
+    if any(x in lower for x in ("timeout", "network", "http 5", "parse error", "refresh paused")):
         return False
     needles = (
         "not authenticated",

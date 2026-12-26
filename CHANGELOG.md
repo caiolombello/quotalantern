@@ -1,6 +1,34 @@
 # Changelog
 
-## Unreleased
+## v1.0.0
+
+First stable release.
+
+- Failing providers: after three failures in a row, automatic refresh pauses for
+  five minutes and the menu shows the last error. Before, most failures never
+  triggered the pause and others counted twice. Being signed out never pauses a
+  provider, and **Refresh** in the menu always tries again.
+- Gemini: when the Antigravity CLI is slow to answer, the last reading stays
+  visible as stale instead of turning into "not connected".
+- Refresh: a full disk, a failed notification or one failed fetch no longer keeps
+  new readings from appearing.
+- Notifications: an expired sign-in is announced once, not on every refresh.
+- Readings no longer turn stale between refreshes when the refresh interval is
+  longer than ten minutes.
+- Tray ring title: windows use the same names as the menu, "Codex Session (5h)"
+  and "Claude Weekly (7d)" instead of "Primary (5h)" and "Secondary (168h)". A
+  provider that is not connected no longer says that collection had a problem.
+- Settings: a failed save keeps the window open and shows the error. Out-of-range
+  values are limited, and a settings file that cannot be read is copied to
+  `config.invalid.json` before defaults apply. Credentials lists the OpenAI admin
+  key.
+- History is trimmed in batches instead of being rewritten on every refresh once
+  full.
+- Cursor: the temporary copy of the Firefox cookie database is always removed,
+  even when reading it fails.
+- Command line: `--version`. `--json` and history include the balance in dollars.
+- `scripts/update_build.py` generates `BUILD.json`, and CI checks that it is
+  current.
 
 - Release workflow (Actions → Release, run manually): checks the release
   commit, creates the annotated tag when it does not exist yet (or uses one

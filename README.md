@@ -3,11 +3,9 @@
 AI usage, quotas, resets and costs in your Linux desktop tray. Python + GTK 3,
 Ayatana AppIndicator (or AppIndicator3) and libnotify. Independent project with A/Facho identity.
 
-**v0.1.0-alpha.5 — segmented quota ring, cleaner tray menu, Fedora support and optional Orla export.**
-Installed and run on KDE Plasma/Wayland: tray item registered, offline check
-ready and no runtime errors. GTK windows were reviewed through offscreen renders
-with synthetic data; pixel-level native review, GNOME and high-DPI coverage
-remain pending. Web examples use synthetic data.
+**v1.0.0 — first stable release.** Developed and run on Fedora with KDE Plasma
+on Wayland. GNOME, other desktops and high-DPI screens have not been tested; see
+[Known limits](#known-limits). Web examples use synthetic data.
 
 - [PT/EN website](https://caiolombello.github.io/quotalantern/)
 - [Releases](https://github.com/caiolombello/quotalantern/releases)
@@ -50,8 +48,8 @@ quotalantern
 If `~/.local/bin` is not in your PATH, use `~/.local/bin/quotalantern`.
 The command opens the tray independently and returns the terminal; closing the
 terminal leaves the app running. Launching it again keeps the existing instance.
-Use `quotalantern --foreground` for terminal debugging; `--check`, `--json` and
-`--help` remain synchronous. Application logs rotate in
+Use `quotalantern --foreground` for terminal debugging; `--check`, `--json`,
+`--version` and `--help` remain synchronous. Application logs rotate in
 `~/.local/share/codexbar-linux/log/codexbar-linux.log`; early startup errors go
 to the private `launcher.log` in the same directory. Quit from the tray menu.
 
@@ -74,6 +72,9 @@ Rollback command is printed by the installer. It restores launcher/desktop
 entry points while leaving data and version directories recoverable. Close the
 app before rollback. `--json` queries enabled providers; `--check` is offline.
 
+To upgrade, quit QuotaLantern from its tray menu, run `bash install.sh` from the
+new version and start it again. Settings, history and sign-ins are kept.
+
 ## Reliability and privacy
 
 Missing or invalid readings are unknown, not zero. Costs use currency units
@@ -92,10 +93,17 @@ dotted neutral ring/segment (a dash in the center when nothing is confirmed);
 stale uses a dashed neutral ring/segment (a clock in the center). Mixed coverage
 is disclosed in the title and menu. Source and age update every minute; bindings
 with tooltip properties also receive a dedicated tooltip. Older Ayatana
-bindings expose Title/IconAccessibleDesc; native hover rendering is pending QA.
+bindings expose Title/IconAccessibleDesc instead.
 Middle-click the tray icon to open the Overview. Tray menu rows carry a small
 meter per provider and window: rings by default, or bars under
 **Settings → Display → Menu meters**.
+
+After three failures in a row a provider's automatic refresh pauses for five
+minutes, and the menu shows the last error. **Refresh** in the menu always tries again.
+Being signed out never pauses a provider. When a refresh fails, the last good
+reading stays visible, marked stale. An expired sign-in is announced once.
+History keeps the most recent 10,000 to 11,000 entries. A settings file that
+cannot be read is copied to `config.invalid.json` before defaults apply.
 
 Provider credentials and usage history are sensitive. Enabling an adapter
 permits its existing code to read its configured local credential source and
@@ -168,10 +176,25 @@ python3 run_offline.py
 python3 scripts/check_public.py
 ```
 
-176 synthetic offline tests passed in the release snapshot. Tests block network,
-subprocesses and real user files and use a temporary HOME. This verifies the
+The synthetic tests block network, subprocesses and real user files and use a
+temporary HOME. This verifies the
 covered cases, not every provider response or every Linux desktop. CI repeats
-these checks on Python 3.12 and 3.14.
+these checks on Python 3.12 and 3.14. After changing code or icons, run
+`python3 scripts/update_build.py` to refresh the file hashes in `BUILD.json`;
+the installer and `check_public.py` reject a tree that does not match them.
+
+## Known limits
+
+- Tested on Fedora with KDE Plasma on Wayland only.
+- Still pending: a pixel-level visual review on a real desktop, and a check of
+  the tooltip when hovering over the tray icon.
+- Several adapters read undocumented provider endpoints, which can change
+  without notice. A failed reading shows as unknown or stale, never as zero.
+- The light or dark theme is detected at startup; restart the app after
+  switching the desktop theme.
+- Gemini readings through the Antigravity CLI can take up to 30 seconds.
+- The installer has no uninstall command and keeps earlier versions under
+  `~/.local/share/codexbar-linux/releases/` so you can roll back.
 
 MIT for original project contributions; external notices remain applicable.
 
